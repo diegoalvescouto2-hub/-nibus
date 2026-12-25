@@ -21,6 +21,7 @@ historico, sentidos = {}, {}
 pontos_idx = {}          # stop_id -> {nome, lat, lon, linhas: [(linha, sentido, metros)]}
 locais, trava_local, ultima_local = {}, threading.Lock(), [0]
 cache = {"t": 0, "onibus": []}
+ultimo_feed = {}  # url -> (hora, entidades) da última resposta com dados
 # chave gratuita opcional do mapa: carto.com/basemaps/apikey
 CHAVE = "".join(c for c in os.environ.get("CARTO_KEY", "") if c.isalnum() or c in "-_.")
 trava = threading.Lock()
@@ -258,11 +259,15 @@ def posicoes():
                 r.raise_for_status()
                 feed = gtfs_realtime_pb2.FeedMessage()
                 feed.ParseFromString(r.content)
-                entidades.extend((e, "/brt/" in url) for e in feed.entity)
+                if feed.entity:
+                    ultimo_feed[url] = (time.time(), list(feed.entity))
             except Exception as e:
                 print("Erro no feed", url, e)
                 erros.append(e)
-        if len(erros) == len(FEEDS):
+            hora, itens = ultimo_feed.get(url, (0, []))
+            if time.time() - hora < 180:
+                entidades.extend((e, "/brt/" in url) for e in itens)
+        if len(erros) == len(FEEDS) and not entidades:
             raise erros[0]
         lista = []
         for e, brt in entidades:
@@ -934,6 +939,7 @@ function textoSitu(){
   }
   return t;
 }
+let recebido=false;  // já chegou resposta para a linha pesquisada?
 const marcas=new Map();  // carro -> marcador, reaproveitado para não piscar
 function desenhar(){
   const d=onibus.filter(o=>!sentido||o.sentido===sentido);
@@ -963,6 +969,7 @@ function desenhar(){
     if(perto){const m=mapa.distance(eu,[perto.lat,perto.lon]);t+=`. Mais perto (em linha reta): ${m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km'}`}
     const sem=onibus.filter(o=>o.sentido===null).length;
     if(sentido&&sem)t+=`. ${sem} ainda sem sentido identificado (veja em Todos)`;
+    if(!recebido)t=`Buscando ônibus da linha ${linha}…`;
     t+=textoSitu();
     if($('s').textContent!==t)$('s').textContent=t;
   }
@@ -972,7 +979,7 @@ function desenhar(){
 async function pedir(u){const r=await fetch(u);if(!r.ok)throw 0;return r.json()}
 async function atualizar(){
   if(!linha)return;const pedida=linha;
-  try{const d=await pedir('/api?linha='+encodeURIComponent(pedida));if(pedida!==linha)return;onibus=d;desenhar();situacao()}
+  try{const d=await pedir('/api?linha='+encodeURIComponent(pedida));if(pedida!==linha)return;onibus=d;recebido=true;desenhar();situacao()}
   catch(e){$('s').textContent='Não consegui buscar os dados. Tento de novo em 20 s.'}
 }
 function aba(n){
@@ -1078,7 +1085,7 @@ $('a-mapa').onclick=()=>aba('mapa');$('a-fav').onclick=()=>aba('fav');
 new ResizeObserver(()=>document.documentElement.style.setProperty('--folha',$('folha').offsetHeight+'px')).observe($('folha'));
 async function buscar(n,alvo){
   aba('mapa');$('l').blur();
-  linha=n;plano=alvo&&alvo.plano||null;$('l').value=n;$('x').hidden=false;sentido='';ponto=null;formas={};onibus=[];enquadrar=!alvo;
+  linha=n;plano=alvo&&alvo.plano||null;$('l').value=n;$('x').hidden=false;sentido='';ponto=null;formas={};onibus=[];recebido=false;enquadrar=!alvo;
   rota.clearLayers();grupo.clearLayers();menus();$('prev').hidden=true;$('s').textContent='Buscando…';
   atualizar();
   try{const d=await pedir('/trajeto?linha='+encodeURIComponent(n));if(n!==linha)return;formas=d;
