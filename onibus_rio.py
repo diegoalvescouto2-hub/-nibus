@@ -6,7 +6,7 @@ Dados: SMTR / Prefeitura do Rio (data.rio), CC BY 4.0
 import csv, io, json, math, os, struct, threading, time, unicodedata, zipfile, zlib
 from collections import Counter, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, quote
 import requests
 from google.transit import gtfs_realtime_pb2
 
@@ -559,6 +559,42 @@ def procurar_local(q):
         return achados
 
 
+def cep_do_local(lat, lon):
+    """Coordenadas -> endereço e CEP(s). OpenStreetMap; se faltar o CEP, consulta o ViaCEP pela rua."""
+    chave = ("cep", round(lat, 5), round(lon, 5))
+    with trava_local:
+        if chave in locais:
+            return locais[chave]
+        time.sleep(max(0, 1 - (time.time() - ultima_local[0])))
+        ultima_local[0] = time.time()
+        r = requests.get("https://nominatim.openstreetmap.org/reverse", timeout=8,
+            headers={"User-Agent": "onibus-rio/1.0 (app pessoal)", "Accept-Language": "pt-BR"},
+            params={"lat": lat, "lon": lon, "format": "jsonv2", "zoom": 18, "addressdetails": 1})
+        r.raise_for_status()
+        a = r.json().get("address", {})
+    rua = a.get("road") or a.get("pedestrian") or ""
+    bairro = a.get("suburb") or a.get("neighbourhood") or ""
+    cidade = a.get("city") or a.get("town") or a.get("municipality") or ""
+    d = "".join(c for c in a.get("postcode", "") if c.isdigit())
+    ceps = [{"cep": d[:5] + "-" + d[5:], "detalhe": ""}] if len(d) == 8 else []
+    falhou = False
+    if not ceps and len(rua) >= 3 and cidade:
+        try:
+            v = requests.get(f"https://viacep.com.br/ws/RJ/{quote(cidade)}/{quote(rua.replace('/', ' '))}/json/", timeout=8)
+            v.raise_for_status()
+            lista = v.json()
+            no_bairro = [x for x in lista if x.get("bairro", "").lower() == bairro.lower()]
+            ceps = [{"cep": x["cep"], "detalhe": ", ".join(filter(None, (x.get("complemento"), x.get("bairro"))))}
+                    for x in (no_bairro or lista)[:5]]
+        except Exception as e:
+            print("ViaCEP falhou:", e)
+            falhou = True
+    saida = {"rua": rua, "bairro": bairro, "ceps": ceps}
+    if not falhou:
+        locais[chave] = saida
+    return saida
+
+
 def icone(n):
     """Desenha o ícone do app (ônibus) em PNG."""
     def cor(x, y):
@@ -632,6 +668,9 @@ h1{font-size:28px;margin:0 0 16px}h2{font-size:13px;text-transform:uppercase;col
 #x{width:32px;height:40px}
 #tela-fav nav{display:grid;gap:8px;overflow:visible}
 #tela-fav nav:empty{display:block;color:var(--fraco)}
+#dfav:empty::after{content:"Escolha um destino em Ir e toque em salvar."}
+.destinos{display:grid;gap:8px;margin:8px 0}
+.cep b{display:block;font-size:20px}.cep button{margin:4px 0 8px;padding:6px 12px;border-radius:10px;background:var(--suave)}
 #favs:empty::after{content:"Busque uma linha e toque na ☆."}
 #pts:empty::after{content:"Toque em um ponto da rota e salve."}
 #tela-fav nav button{text-align:left;padding:16px;background:var(--suave);border-radius:16px;font-size:16px;white-space:normal}
@@ -658,10 +697,10 @@ h1{font-size:28px;margin:0 0 16px}h2{font-size:13px;text-transform:uppercase;col
 <div id="folha"><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">✏️ Renomear</button><button type="button" id="todas">🚏 Todas as linhas</button></div></div>
 <section id="tela" hidden><h1 id="titulo"></h1>
 <div id="ir" hidden><form id="onde"><input id="q" placeholder="Para onde?" aria-label="Destino" enterkeyhint="search"><button type="submit">Buscar</button></form>
-<button type="button" id="no-mapa">📍 Marcar destino no mapa</button></div>
+<button type="button" id="no-mapa">📍 Marcar destino no mapa</button><div id="dsalvos" class="destinos"></div><button type="button" id="favd" hidden></button></div>
 <button type="button" id="sem"></button>
 <p id="aviso" role="status"></p><div id="lista"></div></section>
-<section id="tela-fav" hidden><h1>Favoritos</h1><h2>Meus pontos</h2><nav id="pts"></nav><h2>Linhas</h2><nav id="favs"></nav></section>
+<section id="tela-fav" hidden><h1>Favoritos</h1><h2>Meus pontos</h2><nav id="pts"></nav><h2>Destinos</h2><nav id="dfav"></nav><h2>Linhas</h2><nav id="favs"></nav></section>
 <div id="abas"><button type="button" id="a-mapa" class="on"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/></svg>Mapa</button>
 <button type="button" id="a-perto"><svg viewBox="0 0 24 24"><path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx="12" cy="9" r="2"/></svg>Perto</button>
 <button type="button" id="a-ir"><svg viewBox="0 0 24 24"><path d="m3 11 18-8-8 18-2-8z"/></svg>Ir</button>
@@ -705,7 +744,12 @@ function botao(pai,texto,ativo,acao){const b=document.createElement('button');b.
 let pts=[];try{pts=JSON.parse(localStorage.getItem('pontos'))||[]}catch(e){}
 const salvo=()=>ponto&&pts.find(x=>x.linha===linha&&x.sentido===sentido&&x.lat===ponto.lat&&x.lon===ponto.lon);
 function gravar(){try{localStorage.setItem('pontos',JSON.stringify(pts))}catch(e){}menus();previsao()}
+let dests=[],nomeDestino='';try{dests=JSON.parse(localStorage.getItem('destinos'))||[]}catch(e){}
+const destSalvo=()=>destino&&dests.find(x=>x.lat===destino[0]&&x.lon===destino[1]);
+function irPara(x){destino=[x.lat,x.lon];nomeDestino=x.apelido;marcaD=marcaD||L.marker(destino).addTo(mapa);marcaD.setLatLng(destino);calcular()}
 function menus(){
+  for(const id of ['dfav','dsalvos']){$(id).replaceChildren();dests.forEach(x=>botao($(id),'⭐ '+x.apelido,x===destSalvo(),()=>irPara(x)))}
+  $('favd').hidden=!destino;$('favd').textContent=destSalvo()?'★ Remover destino dos favoritos':'☆ Salvar destino nos favoritos';
   $('pts').replaceChildren();
   pts.forEach(x=>botao($('pts'),`📌 ${x.apelido} · ${x.linha}`,x===salvo(),()=>buscar(x.linha,x)));
   $('favs').replaceChildren();favs.forEach(n=>botao($('favs'),'★ '+n,n===linha,()=>buscar(n)));
@@ -817,7 +861,7 @@ function localizar(){return new Promise((ok,erro)=>{
 function marcar(qual,titulo){aba('mapa');marcando=qual;$('s').textContent=titulo}
 mapa.on('click',e=>{
   if(!marcando)return;const p=[e.latlng.lat,e.latlng.lng],qual=marcando;
-  if(qual==='destino'){destino=p;marcaD=marcaD||L.marker(p).addTo(mapa);marcaD.setLatLng(p);calcular()}
+  if(qual==='destino'){destino=p;nomeDestino='';marcaD=marcaD||L.marker(p).addTo(mapa);marcaD.setLatLng(p);calcular()}
   else{origem=p;marcaO=marcaO||L.marker(p,{interactive:false}).addTo(mapa);marcaO.setIcon(simbolo(eu?'Saída':'Você'));marcaO.setLatLng(p);qual==='perto'?pontosPerto():calcular()}
 });
 let sem=false;try{sem=localStorage.getItem('sem')==='1'}catch(e){}
@@ -853,6 +897,7 @@ async function verPonto(id,atualizando){
 async function calcular(baldear){
   baldear=baldear===true;
   const v=tela('ir','Como chegar',baldear?'Procurando com baldeação…':'Procurando linhas diretas…');
+  menus();
   if(!destino){$('aviso').textContent='Digite um endereço ou marque o destino no mapa.';return}
   let p=origem;
   if(!p)try{p=await localizar()}catch(e){
@@ -880,7 +925,7 @@ $('onde').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!
   const v=tela('ir','Como chegar','Procurando o endereço…');
   try{const d=await pedir('/local?q='+encodeURIComponent(q));if(v!==vez)return;
     $('aviso').textContent=d.length?'Qual destes? (endereços © OpenStreetMap)':'Endereço não encontrado. Tente outro nome ou marque no mapa.';
-    d.forEach(x=>item(x.nome,'',()=>{destino=[x.lat,x.lon];marcaD=marcaD||L.marker(destino).addTo(mapa);marcaD.setLatLng(destino);calcular()}));
+    d.forEach(x=>item(x.nome,'',()=>{destino=[x.lat,x.lon];nomeDestino=x.nome.split(',').slice(0,2).join(',');marcaD=marcaD||L.marker(destino).addTo(mapa);marcaD.setLatLng(destino);calcular()}));
   }catch(e){if(v===vez)$('aviso').textContent='A busca de endereço falhou. Marque o destino no mapa.'}
 };
 $('no-mapa').onclick=()=>marcar('destino','Toque no mapa no seu destino.');
@@ -914,6 +959,35 @@ async function buscar(n,alvo){
 $('f').onsubmit=e=>{e.preventDefault();const n=$('l').value.trim().toUpperCase();if(n)buscar(n)};
 $('fav').onclick=()=>{if(!linha)return;favs=favs.includes(linha)?favs.filter(n=>n!==linha):[...favs,linha];
   try{localStorage.setItem('favs',JSON.stringify(favs))}catch(e){}menus()};
+$('favd').onclick=()=>{
+  const x=destSalvo();
+  if(x)dests=dests.filter(y=>y!==x);
+  else{
+    const nome=prompt('Nome do destino:',nomeDestino||'Destino');
+    if(nome===null)return;
+    dests.push({apelido:nome.trim()||nomeDestino||'Destino',lat:destino[0],lon:destino[1]});
+  }
+  try{localStorage.setItem('destinos',JSON.stringify(dests))}catch(e){}menus();
+};
+// segurar o dedo no mapa (ou botão direito) mostra o CEP
+mapa.on('contextmenu',async e=>{
+  const caixa=document.createElement('div');caixa.className='cep';caixa.textContent='Buscando o CEP…';
+  const balao=L.popup().setLatLng(e.latlng).setContent(caixa).openOn(mapa);
+  const linhaDe=(tag,texto)=>{const x=document.createElement(tag);x.textContent=texto;caixa.append(x);return x};
+  try{const d=await pedir(`/cep?lat=${e.latlng.lat}&lon=${e.latlng.lng}`);
+    caixa.replaceChildren();
+    linhaDe('div',[d.rua,d.bairro].filter(Boolean).join(', ')||'Endereço sem nome');
+    if(!d.ceps.length)linhaDe('div','Não achei o CEP deste lugar.');
+    if(d.ceps.length>1)linhaDe('small','Essa rua tem mais de um CEP:');
+    for(const c of d.ceps){
+      linhaDe('b',c.cep);if(c.detalhe)linhaDe('small',c.detalhe);
+      if(navigator.clipboard){const b=linhaDe('button','Copiar');b.type='button';
+        b.onclick=()=>navigator.clipboard.writeText(c.cep).then(()=>b.textContent='Copiado',()=>b.textContent='Não deu para copiar')}
+    }
+    if(d.ceps.length)linhaDe('div','CEP aproximado: confira o número.');
+  }catch(x){caixa.textContent='Não consegui buscar o CEP. Tente de novo.'}
+  balao.update();
+});
 $('salvar').onclick=()=>{
   const x=salvo();
   if(x){pts=pts.filter(y=>y!==x);gravar();return}
@@ -997,10 +1071,12 @@ class App(BaseHTTPRequestHandler):
             return self.responder(200, "application/json", json.dumps(dados))
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         fora = caras if q.get("sem") == "1" else ()
-        if url.path in ("/perto", "/ponto", "/ir", "/local"):
+        if url.path in ("/perto", "/ponto", "/ir", "/local", "/cep"):
             try:
                 if url.path == "/local":
                     dados = procurar_local(q["q"])
+                elif url.path == "/cep":
+                    dados = cep_do_local(float(q["lat"]), float(q["lon"]))
                 elif not pontos_idx:
                     return self.responder(503, "application/json", "null")
                 elif url.path == "/perto":
