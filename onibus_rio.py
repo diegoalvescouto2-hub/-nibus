@@ -738,7 +738,7 @@ h1{font-size:28px;margin:0 0 16px}h2{font-size:13px;text-transform:uppercase;col
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--cartao);color:var(--texto)}
 /* visual novo: sinalização de ponto de ônibus + calçadão */
 :root{--barra:72px;--borda:#e1e5ee;--suave:#f0f2f7;--sombra:0 8px 28px #14213d29}
-@media(prefers-color-scheme:dark){:root{--borda:#313a52;--sombra:0 8px 28px #0008}}
+@media(prefers-color-scheme:dark){:root{--suave:#252d40;--borda:#313a52;--sombra:0 8px 28px #0008}}
 html,body,button,input{font-family:Barlow,system-ui,sans-serif}
 body{font-size:16px}
 button{font-size:15px;transition:background .15s,transform .1s}
