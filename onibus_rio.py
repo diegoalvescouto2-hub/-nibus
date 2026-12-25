@@ -605,7 +605,7 @@ async function buscar(n,alvo){
     }
     desenharRota();menus();
     if(plano)mapa.fitBounds(plano.trecho.concat([plano.de,plano.para]),{paddingTopLeft:[30,140],paddingBottomRight:[70,220]});
-    if(alvo&&ponto)desenhar();else previsao()}catch(e){}
+    if(alvo&&ponto)desenhar();else previsao()}catch(e){console.error(e);$('s').textContent='Erro ao desenhar o trajeto: '+(e&&e.message||e)}
 }
 $('f').onsubmit=e=>{e.preventDefault();const n=$('l').value.trim().toUpperCase();if(n)buscar(n)};
 $('fav').onclick=()=>{if(!linha)return;favs=favs.includes(linha)?favs.filter(n=>n!==linha):[...favs,linha];
