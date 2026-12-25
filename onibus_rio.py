@@ -199,39 +199,66 @@ PAGINA = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
 <style>
-:root{--cartao:#fff;--texto:#14213d;--filtro:saturate(.45) brightness(1.06) contrast(.92);color-scheme:light dark}
-@media(prefers-color-scheme:dark){:root{--cartao:#1b2438;--texto:#f2f4f8;--filtro:invert(1) hue-rotate(180deg) saturate(.35) brightness(.9)}}
-html,body{height:100%;margin:0;font:15px system-ui,sans-serif;color:var(--texto);background:var(--cartao)}
-#mapa{position:fixed;inset:0}
-.suave .leaflet-tile{filter:var(--filtro)}
-#topo,#base{position:fixed;left:10px;right:10px;z-index:1000;max-width:460px;margin:auto}
-#topo{top:calc(10px + env(safe-area-inset-top,0px))}
-#base{bottom:calc(24px + env(safe-area-inset-bottom,0px))}
-form,#base{background:var(--cartao);border-radius:18px;box-shadow:0 4px 20px #0003}
-form{display:flex;gap:4px;padding:6px}
-input,button{font:600 15px system-ui;border:0;border-radius:12px;padding:10px 8px;background:transparent;color:var(--texto)}
-input{flex:1;min-width:0;font-size:17px}
-form button[type=submit]{background:#ffc400;color:#14213d}
-nav{display:flex;gap:6px;overflow-x:auto;padding-top:8px;scrollbar-width:none}
-nav:empty,nav[hidden]{display:none}
-nav button{white-space:nowrap;background:var(--cartao);box-shadow:0 2px 8px #0002;border-radius:99px;padding:8px 14px;font-size:13px}
-nav button.on{background:#14213d;color:#fff;outline:2px solid #ffc400}
-#base{padding:12px 16px}
-p{margin:0}
-#prev{margin-top:6px;font-weight:700;font-size:17px}
+:root{--cartao:#fff;--suave:#eef0f4;--texto:#14213d;--fraco:#687089;--barra:68px;--folha:120px;--filtro:saturate(.45) brightness(1.06) contrast(.92);color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--cartao:#171d2b;--suave:#252d40;--texto:#f2f4f8;--fraco:#9aa3b8;--filtro:invert(1) hue-rotate(180deg) saturate(.35) brightness(.9)}}
+*{-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;font:15px system-ui,sans-serif;color:var(--texto);background:var(--cartao)}
 [hidden]{display:none!important}
-#acoes button{padding:8px 10px 0 0;font-size:14px}
+#mapa{position:fixed;inset:0 0 calc(var(--barra) + env(safe-area-inset-bottom,0px))}
+.suave .leaflet-tile{filter:var(--filtro)}
+.leaflet-bottom{bottom:var(--folha)}
+button{font:600 14px system-ui;border:0;background:transparent;color:var(--texto);cursor:pointer;touch-action:manipulation}
+button:active{transform:scale(.96)}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+#topo,#folha,#fabs{position:fixed;z-index:1000}
+#topo{top:calc(10px + env(safe-area-inset-top,0px));left:12px;right:12px;max-width:480px;margin:auto}
+form{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 14px;background:var(--cartao);border-radius:99px;box-shadow:0 6px 24px #0003}
+input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--texto);font:600 17px system-ui}
+#fav{font-size:24px;color:#e8a800;width:40px;height:40px}
+form [type=submit]{background:#ffc400;color:#14213d;border-radius:99px;width:40px;height:40px}
+nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;margin-top:8px}
+nav:empty{display:none}
+#dirs,#estilos{background:var(--cartao);border-radius:99px;padding:4px;box-shadow:0 4px 16px #0002}
+nav button{flex:1 0 auto;white-space:nowrap;border-radius:99px;padding:9px 14px}
+nav button.on{background:#14213d;color:#fff;box-shadow:inset 0 -3px #ffc400}
+#fabs{right:12px;bottom:calc(var(--barra) + var(--folha) + 30px + env(safe-area-inset-bottom,0px));display:grid;gap:10px}
+#fabs button{width:48px;height:48px;border-radius:16px;background:var(--cartao);box-shadow:0 4px 16px #0003}
+#folha{left:0;right:0;bottom:calc(var(--barra) + env(safe-area-inset-bottom,0px));max-width:500px;margin:auto;box-sizing:border-box;max-height:42vh;overflow:auto;padding:8px 18px 14px;background:var(--cartao);border-radius:24px 24px 0 0;box-shadow:0 -6px 24px #0002}
+#folha::before{content:"";display:block;width:36px;height:4px;border-radius:4px;background:var(--suave);margin:0 auto 10px}
+p{margin:0}#s{color:var(--fraco);font-size:13px}
+#prev{margin-top:8px;font-weight:700;font-size:16px}
+.chegadas{display:flex;gap:8px;margin-top:8px}
+.chegadas div{flex:1;background:var(--suave);border-radius:16px;padding:10px;text-align:center}
+.chegadas div:first-child{background:#ffc400;color:#14213d}
+.chegadas b{display:block;font-size:24px}.chegadas small{font-weight:500}
+#acoes{display:flex;gap:8px;margin-top:10px}
+#acoes button{flex:1;padding:11px;border-radius:14px;background:var(--suave)}
+#tela-fav{position:fixed;inset:0 0 calc(var(--barra) + env(safe-area-inset-bottom,0px));z-index:1100;overflow:auto;background:var(--cartao);padding:calc(20px + env(safe-area-inset-top,0px)) 18px 20px}
+h1{font-size:28px;margin:0 0 16px}h2{font-size:13px;text-transform:uppercase;color:var(--fraco);margin:20px 0 0}
+#tela-fav nav{display:grid;gap:8px;overflow:visible}
+#tela-fav nav:empty{display:block;color:var(--fraco)}
+#favs:empty::after{content:"Busque uma linha e toque na ☆."}
+#pts:empty::after{content:"Toque em um ponto da rota e salve."}
+#tela-fav nav button{text-align:left;padding:16px;background:var(--suave);border-radius:16px;font-size:16px;white-space:normal}
+#abas{position:fixed;left:0;right:0;bottom:0;z-index:1200;display:flex;height:var(--barra);padding-bottom:env(safe-area-inset-bottom,0px);background:var(--cartao);border-top:1px solid var(--suave)}
+#abas button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--fraco);font-size:12px}
+#abas button.on{color:var(--texto)}#abas button.on svg{background:#ffc400;color:#14213d;border-radius:99px;padding:3px 14px}
+#abas svg{box-sizing:content-box}
 .bus{position:relative;box-sizing:border-box;width:44px;height:26px;border-radius:9px;background:#ffc400;color:#14213d;border:2px solid #fff;box-shadow:0 2px 8px #0006;text-align:center;font:800 12px/22px system-ui}
 .bus i{position:absolute;left:14px;top:-13px;width:12px;height:48px;font:11px/11px system-ui;color:#14213d;text-shadow:0 0 3px #fff;font-style:normal}
 .perto{background:#2a7fff;color:#fff}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--cartao);color:var(--texto)}
 </style></head><body>
 <div id="mapa"></div>
-<div id="topo"><form id="f"><input id="l" placeholder="Qual linha? (ex.: 474)" aria-label="Número da linha">
-<button type="submit">Buscar</button><button type="button" id="fav" aria-label="Favoritar">☆</button><button type="button" id="eu" aria-label="Onde estou">📍</button><button type="button" id="mp" aria-label="Estilo do mapa">🗺️</button></form>
-<nav id="estilos" hidden></nav>
-<nav id="favs"></nav><nav id="pts"></nav><nav id="dirs"></nav></div>
-<div id="base"><p id="s" role="status">Digite o número da linha.</p><p id="prev" role="status" hidden></p><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">✏️ Renomear</button></div></div>
+<div id="topo"><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
+<button type="button" id="fav" aria-label="Favoritar linha">☆</button><button type="submit" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></svg></button></form>
+<nav id="dirs"></nav><nav id="estilos" hidden></nav></div>
+<div id="fabs"><button type="button" id="mp" aria-label="Estilo do mapa"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg></button>
+<button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
+<div id="folha"><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">✏️ Renomear</button></div></div>
+<section id="tela-fav" hidden><h1>Favoritos</h1><h2>Meus pontos</h2><nav id="pts"></nav><h2>Linhas</h2><nav id="favs"></nav></section>
+<div id="abas"><button type="button" id="a-mapa" class="on"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/></svg>Mapa</button>
+<button type="button" id="a-fav"><svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.700 6.200.9-4.500 4.400 1.100 6.200-5.600-3-5.600 3 1.100-6.200L3 9.600l6.200-.9z"/></svg>Favoritos</button></div>
 <script>
 const $=id=>document.getElementById(id);
 const mapa=L.map('mapa',{zoomControl:false}).setView([-22.91,-43.3],11);
@@ -306,8 +333,12 @@ function previsao(){
   const t=onibus.filter(o=>o.sentido===sentido&&o.m!==null&&o.m<ponto.m&&Date.now()/1000-o.hora<300).map(o=>{
     const v=Math.min(10,Math.max(2.2,o.media||4.7));
     return {carro:o.carro,min:Math.max(0,Math.round(((ponto.m-o.m)/v-(Date.now()/1000-o.hora))/60))}}).sort((a,b)=>a.min-b.min).slice(0,3);
-  const quando=m=>m<1?'chegando':`aprox. ${m} min`;
-  $('prev').textContent=`${marcado?marcado.apelido:ponto.nome}: `+(t.length?`próximo é o carro ${t[0].carro}, ${quando(t[0].min)}`+(t.length>1?`. Depois: ${t.slice(1).map(x=>quando(x.min)).join(', ')}`:''):'sem previsão agora.');
+  const caixa=$('prev'),cria=(tag,texto)=>{const e=document.createElement(tag);e.textContent=texto;return e};
+  caixa.replaceChildren(cria('div',marcado?marcado.apelido:ponto.nome));
+  if(!t.length){caixa.append(cria('small','Sem previsão agora.'));return}
+  const cartoes=cria('div','');cartoes.className='chegadas';
+  for(const x of t){const c=cria('div','');c.append(cria('b',x.min<1?'Já':'~'+x.min),cria('small',(x.min<1?'chegando':'min')+' · '+x.carro));cartoes.append(c)}
+  caixa.append(cartoes);
 }
 function desenhar(){
   grupo.clearLayers();
@@ -330,7 +361,7 @@ function desenhar(){
     $('s').textContent=t;
   }
   previsao();
-  if(enquadrar&&d.length){mapa.fitBounds(d.map(o=>[o.lat,o.lon]).concat(eu?[eu]:[]),{paddingTopLeft:[30,160],paddingBottomRight:[30,130],maxZoom:15});enquadrar=false}
+  if(enquadrar&&d.length){mapa.fitBounds(d.map(o=>[o.lat,o.lon]).concat(eu?[eu]:[]),{paddingTopLeft:[30,140],paddingBottomRight:[70,220],maxZoom:15});enquadrar=false}
 }
 async function pedir(u){const r=await fetch(u);if(!r.ok)throw 0;return r.json()}
 async function atualizar(){
@@ -338,7 +369,14 @@ async function atualizar(){
   try{const d=await pedir('/api?linha='+encodeURIComponent(pedida));if(pedida!==linha)return;onibus=d;desenhar()}
   catch(e){$('s').textContent='Não consegui buscar os dados. Tento de novo em 20 s.'}
 }
+function aba(n){
+  $('tela-fav').hidden=n!=='fav';
+  $('a-mapa').className=n==='mapa'?'on':'';$('a-fav').className=n==='fav'?'on':'';
+}
+$('a-mapa').onclick=()=>aba('mapa');$('a-fav').onclick=()=>aba('fav');
+new ResizeObserver(()=>document.documentElement.style.setProperty('--folha',$('folha').offsetHeight+'px')).observe($('folha'));
 async function buscar(n,alvo){
+  aba('mapa');$('l').blur();
   linha=n;$('l').value=n;sentido='';ponto=null;formas={};onibus=[];enquadrar=!alvo;
   rota.clearLayers();grupo.clearLayers();menus();$('prev').hidden=true;$('s').textContent='Buscando…';
   atualizar();
