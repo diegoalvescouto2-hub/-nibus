@@ -830,12 +830,20 @@ h2::after{content:"";flex:1;height:1px;background:var(--borda)}
 #dsalvos button{width:100%}
 #tela-fav nav:empty{padding:14px;border:2px dashed var(--borda);border-radius:16px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+#tour{position:fixed;inset:0;z-index:2000}
+#foco{position:fixed;border:3px solid #ffc400;border-radius:16px;box-shadow:0 0 0 100vmax #000a;box-sizing:border-box}
+#balao{position:fixed;box-sizing:border-box;width:min(320px,calc(100% - 24px));background:var(--cartao);color:var(--texto);border-radius:18px;padding:14px 16px;box-shadow:var(--sombra)}
+#balao b{display:block;font-size:19px;margin-bottom:4px}
+#seta{position:fixed;width:0;height:0;border:11px solid transparent}
+#tour nav{display:flex;align-items:center;justify-content:space-between;margin-top:10px}
+#tour nav button{flex:0 0 auto;padding:8px 12px;background:var(--suave)}
+#tour #t-prox{background:#ffc400;color:#14213d}
 </style></head><body>
 <div id="mapa"></div>
 <div id="topo"><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
 <button type="button" id="x" aria-label="Limpar busca" hidden>✕</button><button type="button" id="fav" aria-label="Favoritar linha">☆</button><button type="submit" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></svg></button></form>
 <nav id="dirs"></nav><nav id="estilos" hidden></nav><p id="lenda" role="status" hidden></p></div>
-<div id="fabs"><button type="button" id="tr" aria-label="Mostrar trânsito" aria-pressed="false">🚦</button><button type="button" id="mp" aria-label="Estilo do mapa"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg></button>
+<div id="fabs"><button type="button" id="ajuda" aria-label="Ver tutorial">❔</button><button type="button" id="tr" aria-label="Mostrar trânsito" aria-pressed="false">🚦</button><button type="button" id="mp" aria-label="Estilo do mapa"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg></button>
 <button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
 <div id="folha"><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">✏️ Renomear</button><button type="button" id="todas">🚏 Todas as linhas</button></div></div>
 <section id="tela" hidden><h1 id="titulo"></h1>
@@ -844,6 +852,8 @@ h2::after{content:"";flex:1;height:1px;background:var(--borda)}
 <button type="button" id="sem"></button>
 <p id="aviso" role="status"></p><div id="lista"></div></section>
 <section id="tela-fav" hidden><h1>Favoritos</h1><h2>Meus pontos</h2><nav id="pts"></nav><h2>Destinos</h2><nav id="dfav"></nav><h2>Linhas</h2><nav id="favs"></nav></section>
+<div id="tour" role="dialog" aria-modal="true" aria-labelledby="t-tit" hidden><div id="foco"></div><div id="seta"></div>
+<div id="balao"><b id="t-tit"></b><p id="t-txt" aria-live="polite"></p><nav><button type="button" id="t-sair">Pular</button><small id="t-num"></small><button type="button" id="t-ant">Voltar</button><button type="button" id="t-prox"></button></nav></div></div>
 <div id="abas"><button type="button" id="a-mapa" class="on"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/></svg>Mapa</button>
 <button type="button" id="a-perto"><svg viewBox="0 0 24 24"><path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx="12" cy="9" r="2"/></svg>Perto</button>
 <button type="button" id="a-ir"><svg viewBox="0 0 24 24"><path d="m3 11 18-8-8 18-2-8z"/></svg>Ir</button>
@@ -1254,6 +1264,49 @@ $('tr').onclick=()=>{
 };
 setInterval(verTransito,30000);
 usar(estilo);menus();setInterval(atualizar,20000);
+// tutorial: [elemento apontado, título, texto]
+const passos=[
+  ['f','Busque sua linha','Digite o número (ex.: 474) e toque na lupa para ver os ônibus no mapa. Toque em um ônibus para ver detalhes.'],
+  ['fav','Favorite a linha','Depois de buscar, toque na ☆ para guardar a linha.'],
+  ['folha','Sentido e previsão','Após a busca, escolha o sentido no alto da tela e toque em um ponto da rota. A previsão aparece aqui, e você pode salvar o ponto.'],
+  ['tr','Trânsito','Mostra o ritmo dos ônibus: vermelho lento, laranja moderado, verde livre. Os dados podem levar alguns minutos.'],
+  ['mp','Estilo do mapa','Troque a aparência do mapa.'],
+  ['eu','Onde estou','Centraliza o mapa em você. Dica: segure o dedo no mapa para ver o CEP aproximado.'],
+  ['a-perto','Pontos perto','Veja pontos a até 800 m e quando os ônibus chegam.'],
+  ['a-ir','Como chegar','Busque um endereço ou marque o destino. O app sugere linhas diretas ou com uma baldeação.'],
+  ['a-fav','Favoritos','Seus pontos, destinos e linhas salvos ficam aqui.'],
+  ['ajuda','Rever o tutorial','Toque aqui sempre que precisar.']];
+let passo=0;
+function posicionar(){
+  if($('tour').hidden)return;
+  const r=$(passos[passo][0]).getBoundingClientRect(),b=$('balao'),a=$('seta');
+  const limite=(v,max)=>Math.max(12,Math.min(v,max));
+  Object.assign($('foco').style,{left:r.left-4+'px',top:r.top-4+'px',width:r.width+8+'px',height:r.height+8+'px'});
+  const acima=r.top+r.height/2>innerHeight/2,x=r.left+r.width/2;
+  const esq=limite(x-b.offsetWidth/2,innerWidth-b.offsetWidth-12);
+  const topo=limite(acima?r.top-b.offsetHeight-24:r.bottom+24,innerHeight-b.offsetHeight-12);
+  b.style.left=esq+'px';b.style.top=topo+'px';
+  a.style.left=limite(x-11,innerWidth-34)+'px';
+  a.style.top=(acima?topo+b.offsetHeight:topo-22)+'px';
+  a.style.borderColor=acima?'var(--cartao) transparent transparent':'transparent transparent var(--cartao)';
+}
+function mostrarPasso(n){
+  passo=n;const [,titulo,texto]=passos[n];
+  $('t-tit').textContent=titulo;$('t-txt').textContent=texto;$('t-num').textContent=(n+1)+' de '+passos.length;
+  $('t-ant').style.visibility=n?'visible':'hidden';
+  $('t-prox').textContent=n===passos.length-1?'Concluir':'Próximo';
+  posicionar();
+}
+function abrirTour(){aba('mapa');$('estilos').hidden=true;$('l').blur();$('tour').hidden=false;mostrarPasso(0);$('t-prox').focus()}
+function fecharTour(){$('tour').hidden=true;try{localStorage.setItem('tour','1')}catch(e){}}
+$('ajuda').onclick=abrirTour;$('t-sair').onclick=fecharTour;
+$('t-ant').onclick=()=>mostrarPasso(passo-1);
+$('t-prox').onclick=()=>passo===passos.length-1?fecharTour():mostrarPasso(passo+1);
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('tour').hidden)fecharTour()});
+addEventListener('resize',posicionar);
+new ResizeObserver(posicionar).observe($('folha'));
+let visto=null;try{visto=localStorage.getItem('tour')}catch(e){}
+if(!visto)abrirTour();
 </script></body></html>"""
 
 
