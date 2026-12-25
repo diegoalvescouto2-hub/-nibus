@@ -15,6 +15,7 @@ FEEDS = [BASE + f"/realtime/{tipo}/vehicle-positions" for tipo in ("onibus", "br
 ESTATICO = BASE + "/schedule"
 
 rotas, viagens = {}, {}  # route_id -> linha; trip_id -> (route_id, sentido)
+caras = set()            # linhas com tarifa mais alta (frescões)
 linhas = {}              # linha -> {sentido: {nome, trajeto, acum, paradas}}
 historico, sentidos = {}, {}
 pontos_idx = {}          # stop_id -> {nome, lat, lon, linhas: [(linha, sentido, metros)]}
@@ -56,12 +57,22 @@ def carregar_linhas():
             return csv.DictReader(io.TextIOWrapper(z.open(nome), "utf-8-sig"))
         for x in ler("routes.txt"):
             rotas[x["route_id"]] = x["route_short_name"].upper()
+            if x.get("route_type") == "200":  # 200 = frescão nos dados da SMTR
+                caras.add(rotas[x["route_id"]])
+        try:  # pega também outras linhas com preço acima da tarifa mais comum
+            precos = {x["fare_id"]: float(x["price"]) for x in ler("fare_attributes.txt")}
+            tarifas = {x["route_id"]: precos[x["fare_id"]] for x in ler("fare_rules.txt")
+                       if x.get("route_id") in rotas and x["fare_id"] in precos}
+            comum = Counter(tarifas.values()).most_common(1)[0][0]
+            caras.update(rotas[r] for r, v in tarifas.items() if v > comum)
+        except Exception as e:
+            print("Aviso: sem dados de tarifa:", e)
         modelos = {}  # (linha, sentido) -> viagens
         for x in ler("trips.txt"):
             sentido = x.get("direction_id") or "0"
             viagens[x["trip_id"]] = (x["route_id"], sentido)
             modelos.setdefault((rotas.get(x["route_id"], ""), sentido), []).append(x)
-        print(f"{len(rotas)} linhas carregadas.")
+        print(f"{len(rotas)} linhas carregadas ({len(caras)} com tarifa mais alta).")
     except Exception as e:
         print("Aviso: não consegui carregar a lista de linhas:", e)
         return
@@ -219,16 +230,17 @@ def chegadas(pedidos):
     return saida
 
 
-def perto(lugar):
-    return [{"id": p["id"], "nome": p["nome"], "dist": round(d),
-             "linhas": sorted({l[0] for l in p["linhas"]})} for d, p in proximos(800, lugar)[:10]]
+def perto(lugar, fora=()):
+    lista = [{"id": p["id"], "nome": p["nome"], "dist": round(d),
+              "linhas": sorted({l[0] for l in p["linhas"]} - set(fora))} for d, p in proximos(800, lugar)]
+    return [x for x in lista if x["linhas"]][:10]
 
 
-def no_ponto(pid):
+def no_ponto(pid, fora=()):
     p = pontos_idx.get(pid)
     if not p:
         return None
-    pedidos = list({(l, s): (l, s, m) for l, s, m in p["linhas"]}.values())
+    pedidos = list({(l, s): (l, s, m) for l, s, m in p["linhas"] if l not in fora}.values())
     t = chegadas(pedidos)
     lista = [{"linha": l, "sentido": s, "destino": linhas[l][s]["nome"],
               "min": t[l, s, m] if t else []} for l, s, m in pedidos]
@@ -249,12 +261,14 @@ def trecho(s, m1, m2):
     return [em(m1)] + [p for p, m in zip(t, ac) if m1 < m < m2] + [em(m2)]
 
 
-def como_chegar(origem, destino, raio=700):
+def como_chegar(origem, destino, raio=700, fora=()):
     """Linhas diretas: embarca perto da origem e desce, mais adiante, perto do destino."""
     def por_linha(lugar):
         r = {}
         for d, p in proximos(raio, lugar):
             for linha, sentido, m in p["linhas"]:
+                if linha in fora:
+                    continue
                 r.setdefault((linha, sentido), []).append((d, m, p))
         return r
     ida, volta = por_linha(origem), por_linha(destino)
@@ -279,12 +293,14 @@ def como_chegar(origem, destino, raio=700):
     return opcoes
 
 
-def com_baldeacao(origem, destino, raio=700, troca=300):
+def com_baldeacao(origem, destino, raio=700, troca=300, fora=()):
     """Uma troca: desce da 1ª linha e anda até `troca` metros para pegar a 2ª."""
     def por_linha(lugar):
         r = {}
         for d, p in proximos(raio, lugar):
             for linha, sentido, m in p["linhas"]:
+                if linha in fora:
+                    continue
                 r.setdefault((linha, sentido), []).append((d, m, p))
         return r
     ida, volta = por_linha(origem), por_linha(destino)
@@ -457,6 +473,7 @@ h1{font-size:28px;margin:0 0 16px}h2{font-size:13px;text-transform:uppercase;col
 <section id="tela" hidden><h1 id="titulo"></h1>
 <div id="ir" hidden><form id="onde"><input id="q" placeholder="Para onde?" aria-label="Destino" enterkeyhint="search"><button type="submit">Buscar</button></form>
 <button type="button" id="no-mapa">📍 Marcar destino no mapa</button></div>
+<button type="button" id="sem"></button>
 <p id="aviso" role="status"></p><div id="lista"></div></section>
 <section id="tela-fav" hidden><h1>Favoritos</h1><h2>Meus pontos</h2><nav id="pts"></nav><h2>Linhas</h2><nav id="favs"></nav></section>
 <div id="abas"><button type="button" id="a-mapa" class="on"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/></svg>Mapa</button>
@@ -617,13 +634,21 @@ mapa.on('click',e=>{
   if(qual==='destino'){destino=p;marcaD=marcaD||L.marker(p).addTo(mapa);marcaD.setLatLng(p);calcular()}
   else{origem=p;marcaO=marcaO||L.marker(p,{interactive:false}).addTo(mapa);marcaO.setIcon(simbolo(eu?'Saída':'Você'));marcaO.setLatLng(p);qual==='perto'?pontosPerto():calcular()}
 });
+let sem=false;try{sem=localStorage.getItem('sem')==='1'}catch(e){}
+const filtro=()=>sem?'&sem=1':'';
+function rotular(){$('sem').textContent=(sem?'☑':'☐')+' Esconder frescões (tarifa mais alta)'}
+rotular();
+$('sem').onclick=()=>{
+  sem=!sem;try{localStorage.setItem('sem',sem?'1':'0')}catch(e){}rotular();
+  if(vendo)verPonto(vendo);else if($('a-perto').className==='on')pontosPerto();else calcular();
+};
 async function pontosPerto(){
   const v=tela('perto','Perto de mim','Procurando você…');let p;
   try{p=await localizar()}catch(e){
     if(v!==vez)return;
     if(!origem){$('aviso').textContent='Sem acesso à sua localização.';item('Marcar onde estou no mapa','',()=>marcar('perto','Toque no mapa onde você está.'));return}
     p=origem}
-  try{const d=await pedir(`/perto?lat=${p[0]}&lon=${p[1]}`);if(v!==vez)return;
+  try{const d=await pedir(`/perto?lat=${p[0]}&lon=${p[1]}`+filtro());if(v!==vez)return;
     $('aviso').textContent=d.length?'Distâncias em linha reta.':'Nenhum ponto a menos de 800 m.';
     d.forEach(x=>item(`${x.nome} · ${dist(x.dist)}`,x.linhas.join(' · '),()=>verPonto(x.id)));
     if(!eu)item('Mudar onde estou','',()=>marcar('perto','Toque no mapa onde você está.'));
@@ -632,7 +657,7 @@ async function pontosPerto(){
 async function verPonto(id,atualizando){
   if(!atualizando){tela('ponto','Ponto','Buscando…');vendo=id}
   const v=vez;
-  try{const d=await pedir('/ponto?id='+encodeURIComponent(id));if(v!==vez)return;
+  try{const d=await pedir('/ponto?id='+encodeURIComponent(id)+filtro());if(v!==vez)return;
     if(!d)throw 0;
     $('titulo').textContent=d.nome;$('lista').replaceChildren();
     $('aviso').textContent=d.gps?'Previsões estimadas pelo GPS.':'GPS indisponível agora. Linhas deste ponto:';
@@ -647,7 +672,7 @@ async function calcular(baldear){
   if(!p)try{p=await localizar()}catch(e){
     if(v!==vez)return;
     $('aviso').textContent='Sem acesso à sua localização.';item('Marcar de onde saio no mapa','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));return}
-  try{const u=`/ir?lat=${p[0]}&lon=${p[1]}&dlat=${destino[0]}&dlon=${destino[1]}`;
+  try{const u=`/ir?lat=${p[0]}&lon=${p[1]}&dlat=${destino[0]}&dlon=${destino[1]}`+filtro();
     let d=await pedir(u+(baldear?'&bald=1':''));if(v!==vez)return;
     if(!d.length&&!baldear){baldear=true;d=await pedir(u+'&bald=1');if(v!==vez)return}
     $('aviso').textContent=!d.length?'Nenhuma opção, nem com uma baldeação, com pontos a até 700 m da saída e do destino.':baldear?'Com 1 baldeação. Previsão só do 1º ônibus. Caminhadas em linha reta.':'Sem baldeação. Caminhadas em linha reta.';
@@ -759,6 +784,7 @@ class App(BaseHTTPRequestHandler):
                      for k, s in sorted(linhas.get(linha, {}).items())}
             return self.responder(200, "application/json", json.dumps(dados))
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        fora = caras if q.get("sem") == "1" else ()
         if url.path in ("/perto", "/ponto", "/ir", "/local"):
             try:
                 if url.path == "/local":
@@ -766,13 +792,13 @@ class App(BaseHTTPRequestHandler):
                 elif not pontos_idx:
                     return self.responder(503, "application/json", "null")
                 elif url.path == "/perto":
-                    dados = perto((float(q["lat"]), float(q["lon"])))
+                    dados = perto((float(q["lat"]), float(q["lon"])), fora)
                 elif url.path == "/ponto":
-                    dados = no_ponto(q.get("id"))
+                    dados = no_ponto(q.get("id"), fora)
                 else:
                     buscar = com_baldeacao if q.get("bald") == "1" else como_chegar
                     dados = buscar((float(q["lat"]), float(q["lon"])),
-                                        (float(q["dlat"]), float(q["dlon"])))
+                                        (float(q["dlat"]), float(q["dlon"])), fora=fora)
                 return self.responder(200, "application/json", json.dumps(dados))
             except (KeyError, ValueError):
                 return self.responder(400, "application/json", "null")
