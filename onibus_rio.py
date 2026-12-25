@@ -195,6 +195,9 @@ PAGINA = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="theme-color" content="#ffc400">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
 <style>
 :root{--cartao:#fff;--texto:#14213d;--filtro:saturate(.45) brightness(1.06) contrast(.92);color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{--cartao:#1b2438;--texto:#f2f4f8;--filtro:invert(1) hue-rotate(180deg) saturate(.35) brightness(.9)}}
@@ -206,11 +209,11 @@ html,body{height:100%;margin:0;font:15px system-ui,sans-serif;color:var(--texto)
 #base{bottom:calc(24px + env(safe-area-inset-bottom,0px))}
 form,#base{background:var(--cartao);border-radius:18px;box-shadow:0 4px 20px #0003}
 form{display:flex;gap:4px;padding:6px}
-input,button{font:600 15px system-ui;border:0;border-radius:12px;padding:10px 12px;background:transparent;color:var(--texto)}
+input,button{font:600 15px system-ui;border:0;border-radius:12px;padding:10px 8px;background:transparent;color:var(--texto)}
 input{flex:1;min-width:0;font-size:17px}
 form button[type=submit]{background:#ffc400;color:#14213d}
 nav{display:flex;gap:6px;overflow-x:auto;padding-top:8px;scrollbar-width:none}
-nav:empty{display:none}
+nav:empty,nav[hidden]{display:none}
 nav button{white-space:nowrap;background:var(--cartao);box-shadow:0 2px 8px #0002;border-radius:99px;padding:8px 14px;font-size:13px}
 nav button.on{background:#14213d;color:#fff;outline:2px solid #ffc400}
 #base{padding:12px 16px}
@@ -223,20 +226,42 @@ p{margin:0}
 </style></head><body>
 <div id="mapa"></div>
 <div id="topo"><form id="f"><input id="l" placeholder="Qual linha? (ex.: 474)" aria-label="Número da linha">
-<button type="submit">Buscar</button><button type="button" id="fav" aria-label="Favoritar">☆</button><button type="button" id="eu" aria-label="Onde estou">📍</button></form>
+<button type="submit">Buscar</button><button type="button" id="fav" aria-label="Favoritar">☆</button><button type="button" id="eu" aria-label="Onde estou">📍</button><button type="button" id="mp" aria-label="Estilo do mapa">🗺️</button></form>
+<nav id="estilos" hidden></nav>
 <nav id="favs"></nav><nav id="dirs"></nav></div>
 <div id="base"><p id="s" role="status">Digite o número da linha.</p><p id="prev" role="status" hidden></p></div>
 <script>
 const $=id=>document.getElementById(id);
 const mapa=L.map('mapa',{zoomControl:false}).setView([-22.91,-43.3],11);
 const chave='__CHAVE__';
-if(chave){
-  const estilo=matchMedia('(prefers-color-scheme:dark)').matches?'dark_all':'voyager';
-  L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/${estilo}/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(chave)}`,{attribution:'© OpenStreetMap © CARTO | SMTR/data.rio',maxZoom:20}).addTo(mapa);
-}else{
-  mapa.getContainer().classList.add('suave');
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap | SMTR/data.rio',maxZoom:19}).addTo(mapa);
+const estilos={liberty:'Liberty',bright:'Bright',positron:'Positron',dark:'Escuro'};
+if(chave)estilos.voyager='Voyager';
+let estilo='liberty',fundo=null,credito='';
+try{estilo=localStorage.getItem('estilo')||estilo}catch(e){}
+function usar(k){
+  estilo=estilos[k]?k:'liberty';
+  if(fundo)mapa.removeLayer(fundo);
+  if(credito)mapa.attributionControl.removeAttribution(credito);
+  mapa.getContainer().classList.remove('suave');
+  try{
+    if(estilo==='voyager'){
+      credito='© OpenStreetMap © CARTO | SMTR/data.rio';
+      fundo=L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(chave)}`,{maxZoom:20}).addTo(mapa);
+    }else{
+      fundo=L.maplibreGL({style:'https://tiles.openfreemap.org/styles/'+estilo,attributionControl:false}).addTo(mapa);
+      credito='OpenFreeMap © OpenMapTiles © OpenStreetMap | SMTR/data.rio';
+    }
+  }catch(e){  // sem WebGL ou sem a biblioteca: volta ao mapa simples
+    mapa.getContainer().classList.add('suave');
+    credito='© OpenStreetMap | SMTR/data.rio';
+    fundo=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(mapa);
+  }
+  mapa.attributionControl.addAttribution(credito);
+  try{localStorage.setItem('estilo',estilo)}catch(e){}
+  $('estilos').replaceChildren();
+  for(const [id,nome] of Object.entries(estilos))botao($('estilos'),nome,id===estilo,()=>usar(id));
 }
+mapa.setMaxZoom(19);
 const rota=L.layerGroup().addTo(mapa),grupo=L.layerGroup().addTo(mapa);
 let linha='',sentido='',formas={},onibus=[],eu=null,ponto=null,marcaEu=null,seguir=false,enquadrar=false;
 let favs=[];try{favs=JSON.parse(localStorage.getItem('favs'))||[]}catch(e){}
@@ -323,7 +348,8 @@ $('eu').onclick=()=>{
     desenhar();
   },()=>{$('s').textContent='Não consegui obter sua localização.';navigator.geolocation.clearWatch(seguir);seguir=false},{enableHighAccuracy:true});
 };
-menus();setInterval(atualizar,20000);
+$('mp').onclick=()=>{$('estilos').hidden=!$('estilos').hidden};
+usar(estilo);menus();setInterval(atualizar,20000);
 </script></body></html>"""
 
 
