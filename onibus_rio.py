@@ -219,6 +219,8 @@ nav button.on{background:#14213d;color:#fff;outline:2px solid #ffc400}
 #base{padding:12px 16px}
 p{margin:0}
 #prev{margin-top:6px;font-weight:700;font-size:17px}
+[hidden]{display:none!important}
+#acoes button{padding:8px 10px 0 0;font-size:14px}
 .bus{position:relative;box-sizing:border-box;width:44px;height:26px;border-radius:9px;background:#ffc400;color:#14213d;border:2px solid #fff;box-shadow:0 2px 8px #0006;text-align:center;font:800 12px/22px system-ui}
 .bus i{position:absolute;left:14px;top:-13px;width:12px;height:48px;font:11px/11px system-ui;color:#14213d;text-shadow:0 0 3px #fff;font-style:normal}
 .perto{background:#2a7fff;color:#fff}
@@ -228,8 +230,8 @@ p{margin:0}
 <div id="topo"><form id="f"><input id="l" placeholder="Qual linha? (ex.: 474)" aria-label="Número da linha">
 <button type="submit">Buscar</button><button type="button" id="fav" aria-label="Favoritar">☆</button><button type="button" id="eu" aria-label="Onde estou">📍</button><button type="button" id="mp" aria-label="Estilo do mapa">🗺️</button></form>
 <nav id="estilos" hidden></nav>
-<nav id="favs"></nav><nav id="dirs"></nav></div>
-<div id="base"><p id="s" role="status">Digite o número da linha.</p><p id="prev" role="status" hidden></p></div>
+<nav id="favs"></nav><nav id="pts"></nav><nav id="dirs"></nav></div>
+<div id="base"><p id="s" role="status">Digite o número da linha.</p><p id="prev" role="status" hidden></p><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">✏️ Renomear</button></div></div>
 <script>
 const $=id=>document.getElementById(id);
 const mapa=L.map('mapa',{zoomControl:false}).setView([-22.91,-43.3],11);
@@ -266,7 +268,12 @@ const rota=L.layerGroup().addTo(mapa),grupo=L.layerGroup().addTo(mapa);
 let linha='',sentido='',formas={},onibus=[],eu=null,ponto=null,marcaEu=null,seguir=false,enquadrar=false;
 let favs=[];try{favs=JSON.parse(localStorage.getItem('favs'))||[]}catch(e){}
 function botao(pai,texto,ativo,acao){const b=document.createElement('button');b.textContent=texto;b.className=ativo?'on':'';b.onclick=acao;pai.append(b)}
+let pts=[];try{pts=JSON.parse(localStorage.getItem('pontos'))||[]}catch(e){}
+const salvo=()=>ponto&&pts.find(x=>x.linha===linha&&x.sentido===sentido&&x.lat===ponto.lat&&x.lon===ponto.lon);
+function gravar(){try{localStorage.setItem('pontos',JSON.stringify(pts))}catch(e){}menus();previsao()}
 function menus(){
+  $('pts').replaceChildren();
+  pts.forEach(x=>botao($('pts'),`📌 ${x.apelido} · ${x.linha}`,x===salvo(),()=>buscar(x.linha,x)));
   $('favs').replaceChildren();favs.forEach(n=>botao($('favs'),'★ '+n,n===linha,()=>buscar(n)));
   $('fav').textContent=favs.includes(linha)?'★':'☆';
   $('dirs').replaceChildren();
@@ -282,7 +289,7 @@ function desenharRota(){
     L.polyline(f.trajeto,{color:'#fff',weight:9,opacity:.9}).addTo(rota);
     L.polyline(f.trajeto,{color:k==='1'?'#e4572e':'#2a7fff',weight:5}).addTo(rota);
     if(sentido)f.paradas.forEach(p=>L.circleMarker([p.lat,p.lon],{radius:5,weight:2,color:'#14213d',fillColor:'#fff',fillOpacity:1})
-      .on('click',()=>{ponto=p;desenhar()}).addTo(rota));
+      .on('click',()=>{ponto=p;menus();desenhar()}).addTo(rota));
   }
 }
 function pontoPerto(){
@@ -290,13 +297,17 @@ function pontoPerto(){
   ponto=f.paradas.reduce((a,b)=>mapa.distance(eu,[b.lat,b.lon])<mapa.distance(eu,[a.lat,a.lon])?b:a);
 }
 function previsao(){
+  const marcado=salvo();
+  $('acoes').hidden=!ponto;$('renomear').hidden=!marcado;
+  $('salvar').textContent=marcado?'★ Remover ponto':'☆ Salvar ponto';
   $('prev').hidden=!linha||!formas||!Object.keys(formas).length;
   if(!sentido){$('prev').textContent='Escolha o sentido para ver pontos e previsão.';return}
   if(!ponto){$('prev').textContent='Toque em um ponto (ou em 📍) para ver a previsão.';return}
   const t=onibus.filter(o=>o.sentido===sentido&&o.m!==null&&o.m<ponto.m&&Date.now()/1000-o.hora<300).map(o=>{
     const v=Math.min(10,Math.max(2.2,o.media||4.7));
-    return Math.max(0,Math.round(((ponto.m-o.m)/v-(Date.now()/1000-o.hora))/60))}).sort((a,b)=>a-b).slice(0,3);
-  $('prev').textContent=`${ponto.nome}: `+(t.length?'aprox. '+t.map(m=>m<1?'chegando':m+' min').join(', '):'sem previsão agora.');
+    return {carro:o.carro,min:Math.max(0,Math.round(((ponto.m-o.m)/v-(Date.now()/1000-o.hora))/60))}}).sort((a,b)=>a.min-b.min).slice(0,3);
+  const quando=m=>m<1?'chegando':`aprox. ${m} min`;
+  $('prev').textContent=`${marcado?marcado.apelido:ponto.nome}: `+(t.length?`próximo é o carro ${t[0].carro}, ${quando(t[0].min)}`+(t.length>1?`. Depois: ${t.slice(1).map(x=>quando(x.min)).join(', ')}`:''):'sem previsão agora.');
 }
 function desenhar(){
   grupo.clearLayers();
@@ -327,15 +338,33 @@ async function atualizar(){
   try{const d=await pedir('/api?linha='+encodeURIComponent(pedida));if(pedida!==linha)return;onibus=d;desenhar()}
   catch(e){$('s').textContent='Não consegui buscar os dados. Tento de novo em 20 s.'}
 }
-async function buscar(n){
-  linha=n;$('l').value=n;sentido='';ponto=null;formas={};onibus=[];enquadrar=true;
+async function buscar(n,alvo){
+  linha=n;$('l').value=n;sentido='';ponto=null;formas={};onibus=[];enquadrar=!alvo;
   rota.clearLayers();grupo.clearLayers();menus();$('prev').hidden=true;$('s').textContent='Buscando…';
   atualizar();
-  try{const d=await pedir('/trajeto?linha='+encodeURIComponent(n));if(n!==linha)return;formas=d;desenharRota();menus();previsao()}catch(e){}
+  try{const d=await pedir('/trajeto?linha='+encodeURIComponent(n));if(n!==linha)return;formas=d;
+    if(alvo&&d[alvo.sentido]){
+      sentido=alvo.sentido;
+      ponto=d[sentido].paradas.find(p=>p.lat===alvo.lat&&p.lon===alvo.lon)||null;
+      mapa.setView([alvo.lat,alvo.lon],15);
+      if(!ponto)$('s').textContent='Esse ponto não está mais no trajeto da linha.';
+    }
+    desenharRota();menus();if(alvo&&ponto)desenhar();else previsao()}catch(e){}
 }
 $('f').onsubmit=e=>{e.preventDefault();const n=$('l').value.trim().toUpperCase();if(n)buscar(n)};
 $('fav').onclick=()=>{if(!linha)return;favs=favs.includes(linha)?favs.filter(n=>n!==linha):[...favs,linha];
   try{localStorage.setItem('favs',JSON.stringify(favs))}catch(e){}menus()};
+$('salvar').onclick=()=>{
+  const x=salvo();
+  if(x){pts=pts.filter(y=>y!==x);gravar();return}
+  const nome=prompt('Nome do ponto:',ponto.nome);
+  if(nome===null)return;
+  pts.push({apelido:nome.trim()||ponto.nome,linha,sentido,lat:ponto.lat,lon:ponto.lon});gravar();
+};
+$('renomear').onclick=()=>{
+  const x=salvo(),nome=prompt('Novo nome:',x.apelido);
+  if(nome&&nome.trim()){x.apelido=nome.trim();gravar()}
+};
 $('eu').onclick=()=>{
   if(eu){mapa.setView(eu,15);return}
   if(!navigator.geolocation||!isSecureContext){$('s').textContent='A localização só funciona em localhost ou HTTPS.';return}
