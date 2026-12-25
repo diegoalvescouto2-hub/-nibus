@@ -3,7 +3,8 @@ Instalar:  pip install requests gtfs-realtime-bindings
 Rodar:     python onibus_rio.py   e abrir http://localhost:8000
 Dados: SMTR / Prefeitura do Rio (data.rio), CC BY 4.0
 """
-import csv, io, json, os, threading, time, zipfile
+import csv, io, json, math, os, struct, threading, time, zipfile, zlib
+from collections import Counter, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 import requests
@@ -13,26 +14,93 @@ BASE = "https://dados.mobilidade.rio/gtfs"
 FEED = BASE + "/realtime/onibus/vehicle-positions"
 ESTATICO = BASE + "/schedule"
 
-rotas, viagens = {}, {}
+rotas, viagens = {}, {}  # route_id -> linha; trip_id -> (route_id, sentido)
+linhas = {}              # linha -> {sentido: {nome, trajeto, acum, paradas}}
+historico, sentidos = {}, {}
 cache = {"t": 0, "onibus": []}
 trava = threading.Lock()
 
 
+def metros(a, b):
+    x = (b[1] - a[1]) * 111320 * math.cos(math.radians(a[0]))
+    return math.hypot(x, (b[0] - a[0]) * 110540)
+
+
+def projetar(s, p, inicio=0, janela=1e9):
+    """(metros percorridos no trajeto, distância até ele, índice do trecho)."""
+    t, ac = s["trajeto"], s["acum"]
+    k = math.cos(math.radians(p[0])) * 111320
+    melhor = (0, 1e9, inicio)
+    for i in range(inicio, len(t) - 1):
+        if ac[i] > ac[inicio] + janela:
+            break
+        ax, ay = (t[i][1] - p[1]) * k, (t[i][0] - p[0]) * 110540
+        dx, dy = (t[i+1][1] - t[i][1]) * k, (t[i+1][0] - t[i][0]) * 110540
+        u = max(0, min(1, -(ax*dx + ay*dy) / (dx*dx + dy*dy or 1)))
+        d = math.hypot(ax + u*dx, ay + u*dy)
+        if d < melhor[1]:
+            melhor = (ac[i] + u * (ac[i+1] - ac[i]), d, i)
+    return melhor
+
+
 def carregar_linhas():
-    """Traduz os códigos internos do GTFS para o número da linha."""
     try:
         r = requests.get(ESTATICO, timeout=90)
         r.raise_for_status()
-        with zipfile.ZipFile(io.BytesIO(r.content)) as z:
-            def ler(nome):
-                return csv.DictReader(io.TextIOWrapper(z.open(nome), "utf-8-sig"))
-            for x in ler("routes.txt"):
-                rotas[x["route_id"]] = x["route_short_name"]
-            for x in ler("trips.txt"):
-                viagens[x["trip_id"]] = x["route_id"]
+        z = zipfile.ZipFile(io.BytesIO(r.content))
+        def ler(nome):
+            return csv.DictReader(io.TextIOWrapper(z.open(nome), "utf-8-sig"))
+        for x in ler("routes.txt"):
+            rotas[x["route_id"]] = x["route_short_name"].upper()
+        modelos = {}  # (linha, sentido) -> viagens
+        for x in ler("trips.txt"):
+            sentido = x.get("direction_id") or "0"
+            viagens[x["trip_id"]] = (x["route_id"], sentido)
+            modelos.setdefault((rotas.get(x["route_id"], ""), sentido), []).append(x)
         print(f"{len(rotas)} linhas carregadas.")
     except Exception as e:
         print("Aviso: não consegui carregar a lista de linhas:", e)
+        return
+    try:  # trajetos e pontos; sem eles o mapa continua funcionando
+        escolhidas = {}
+        for chave, lista in modelos.items():  # usa o trajeto mais frequente
+            forma = Counter(x.get("shape_id") for x in lista).most_common(1)[0][0]
+            escolhidas[chave] = next(x for x in lista if x.get("shape_id") == forma)
+        formas = {x.get("shape_id"): [] for x in escolhidas.values()}
+        for x in ler("shapes.txt"):
+            if x["shape_id"] in formas:
+                formas[x["shape_id"]].append((int(x["shape_pt_sequence"]),
+                    float(x["shape_pt_lat"]), float(x["shape_pt_lon"])))
+        pontos = {x["stop_id"]: (x["stop_name"], float(x["stop_lat"]), float(x["stop_lon"]))
+                  for x in ler("stops.txt") if x["stop_lat"]}
+        horarios = {x["trip_id"]: [] for x in escolhidas.values()}
+        for x in ler("stop_times.txt"):
+            if x["trip_id"] in horarios:
+                horarios[x["trip_id"]].append((int(x["stop_sequence"]), x["stop_id"]))
+        for (linha, sentido), v in escolhidas.items():
+            t = [p[1:] for p in sorted(formas.get(v.get("shape_id"), []))]
+            if len(t) < 2:
+                continue
+            acum = [0]
+            for a, b in zip(t, t[1:]):
+                acum.append(acum[-1] + metros(a, b))
+            s = {"trajeto": t, "acum": acum, "paradas": []}
+            i = 0
+            for _, pid in sorted(horarios[v["trip_id"]]):
+                if pid not in pontos:
+                    continue
+                nome, lat, lon = pontos[pid]
+                m, d, j = projetar(s, (lat, lon), i, 3000)
+                if d > 100:
+                    m, d, j = projetar(s, (lat, lon), i)
+                i = j
+                s["paradas"].append({"nome": nome, "lat": lat, "lon": lon, "m": round(m)})
+            fim = s["paradas"][-1]["nome"] if s["paradas"] else ""
+            s["nome"] = v.get("trip_headsign") or fim or ("Ida" if sentido == "0" else "Volta")
+            linhas.setdefault(linha, {})[sentido] = s
+        print(f"Trajetos de {len(linhas)} linhas prontos.")
+    except Exception as e:
+        print("Aviso: não consegui montar os trajetos:", e)
 
 
 def posicoes():
@@ -48,86 +116,222 @@ def posicoes():
             if not e.HasField("vehicle"):
                 continue
             v = e.vehicle
-            rid = v.trip.route_id or viagens.get(v.trip.trip_id, "")
-            lista.append({
-                "linha": rotas.get(rid, rid).upper(),
-                "carro": v.vehicle.label or v.vehicle.id,
-                "lat": v.position.latitude,
-                "lon": v.position.longitude,
-                "vel": round(v.position.speed),  # o feed parece vir em km/h
-                "hora": v.timestamp,
-            })
+            rid_viagem, sentido = viagens.get(v.trip.trip_id, ("", None))
+            if v.trip.HasField("direction_id"):
+                sentido = str(v.trip.direction_id)
+            rid = v.trip.route_id or rid_viagem
+            o = {"linha": rotas.get(rid, rid).upper(), "carro": v.vehicle.label or v.vehicle.id,
+                 "lat": v.position.latitude, "lon": v.position.longitude,
+                 "vel": round(v.position.speed), "hora": v.timestamp, "sentido": sentido,
+                 "rumo": v.position.bearing if v.position.HasField("bearing") else None}
+            h = historico.setdefault(o["carro"], deque(maxlen=16))
+            if h and (h[-1][3] != o["linha"] or o["hora"] - h[-1][0] > 600):
+                h.clear()
+                sentidos.pop(o["carro"], None)
+            if not h or o["hora"] > h[-1][0]:
+                h.append((o["hora"], o["lat"], o["lon"], o["linha"]))
+            lista.append(o)
         cache.update(t=time.time(), onibus=lista)
         return lista
 
 
+def detalhar(o):
+    """Completa sentido, rumo, posição no trajeto e velocidade média."""
+    o = dict(o, m=None, media=None)
+    with trava:
+        h = list(historico.get(o["carro"], []))
+    formas = linhas.get(o["linha"], {})
+    atual = (o["lat"], o["lon"])
+    antes = next((p for p in reversed(h) if metros(p[1:3], atual) > 30), None)
+    if antes and o["rumo"] is None:
+        dx = (o["lon"] - antes[2]) * math.cos(math.radians(o["lat"]))
+        o["rumo"] = math.degrees(math.atan2(dx, o["lat"] - antes[1])) % 360
+    if o["sentido"] is None and h:  # deduz pelo sentido em que ele avançou
+        avancos = []
+        for k, s in formas.items():
+            m0, d0, _ = projetar(s, h[0][1:3])
+            m1, d1, _ = projetar(s, atual)
+            if d0 < 150 and d1 < 150 and m1 - m0 > 150:
+                avancos.append((m1 - m0, k))
+        if avancos:
+            sentidos[o["carro"]] = max(avancos)[1]
+        o["sentido"] = sentidos.get(o["carro"])
+    s = formas.get(o["sentido"])
+    if s:
+        m, d, _ = projetar(s, atual)
+        if d < 150:
+            o["m"] = round(m)
+            if len(h) > 1 and o["hora"] - h[0][0] >= 90:
+                andou = m - projetar(s, h[0][1:3])[0]
+                if andou > 0:
+                    o["media"] = andou / (o["hora"] - h[0][0])  # m/s
+    return o
+
+
+def icone(n):
+    """Desenha o ícone do app (ônibus) em PNG."""
+    def cor(x, y):
+        def em(a, b, c, d): return a <= x < c and b <= y < d
+        if em(.25, .27, .75, .45): return (255, 255, 255)
+        if em(.29, .58, .37, .66) or em(.63, .58, .71, .66): return (255, 196, 0)
+        if em(.2, .18, .8, .72) or em(.26, .72, .36, .82) or em(.64, .72, .74, .82): return (20, 33, 61)
+        return (255, 196, 0)
+    cru = b"".join(b"\0" + bytes(c for x in range(n) for c in cor(x/n, y/n)) for y in range(n))
+    def bloco(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return (b"\x89PNG\r\n\x1a\n" + bloco(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 2, 0, 0, 0))
+            + bloco(b"IDAT", zlib.compress(cru)) + bloco(b"IEND", b""))
+
+
+MANIFESTO = {"name": "Onde está meu ônibus", "short_name": "Meu ônibus", "start_url": "/",
+             "display": "standalone", "background_color": "#14213d", "theme_color": "#ffc400",
+             "icons": [{"src": f"/icone-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"} for n in (192, 512)]}
+
 PAGINA = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Onde está meu ônibus</title>
+<link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/icone-192.png">
+<meta name="theme-color" content="#ffc400">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
-html,body{height:100%;margin:0;font:16px system-ui,sans-serif}
+:root{--fundo:#fff;--texto:#14213d;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--fundo:#14213d;--texto:#fff}.leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.9)}}
+html,body{height:100%;margin:0;font:16px system-ui,sans-serif;background:var(--fundo);color:var(--texto)}
 body{display:flex;flex-direction:column}
-form{display:flex;gap:8px;padding:10px;background:#ffc400}
-input,button{font:700 18px system-ui;padding:10px;border:2px solid #14213d;border-radius:6px}
-input{flex:1;min-width:0}button{background:#14213d;color:#fff}
-p{margin:0;padding:6px 10px;background:#14213d;color:#fff}
-#mapa{flex:1}
+form{display:flex;gap:6px;padding:8px;background:#ffc400}
+input,button{font:700 16px system-ui;padding:9px;border:2px solid #14213d;border-radius:6px;background:#fff;color:#14213d}
+input{flex:1;min-width:0}form button{background:#14213d;color:#fff}
+nav{display:flex;gap:6px;overflow-x:auto;padding:0 8px;flex-shrink:0}
+nav button{margin:6px 0;white-space:nowrap;font-size:14px}
+nav button.on{background:#ffc400}
+p{margin:0;padding:6px 10px}
+#mapa{flex:1;min-height:0}
+.bus{position:relative;width:30px;height:30px;border-radius:50%;background:#ffc400;border:2px solid #14213d;text-align:center;line-height:29px;font-size:17px}
+.bus i{position:absolute;inset:-11px 0 0;height:52px;top:-11px;text-align:center;font:12px/11px system-ui;color:#e4572e;font-style:normal}
+.perto{box-shadow:0 0 0 5px #2a7fff}
 </style></head><body>
 <form id="f"><input id="l" placeholder="Linha (ex.: 474)" aria-label="Número da linha">
-<button>Buscar</button></form>
-<p id="s">Digite o número da linha.</p><div id="mapa"></div>
+<button>Buscar</button><button type="button" id="fav" aria-label="Favoritar">☆</button><button type="button" id="eu" aria-label="Onde estou">📍</button></form>
+<nav id="favs"></nav><nav id="dirs"></nav>
+<p id="s" role="status">Digite o número da linha.</p><p id="prev" role="status" hidden></p><div id="mapa"></div>
 <script>
+const $=id=>document.getElementById(id);
 const mapa=L.map('mapa').setView([-22.91,-43.3],11);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap | SMTR/data.rio'}).addTo(mapa);
-const grupo=L.layerGroup().addTo(mapa);
-const s=document.getElementById('s');
-let linha='',enquadrar=false;
-async function atualizar(){
-  if(!linha)return;
-  const pedida=linha;
-  try{
-    const r=await fetch('/api?linha='+encodeURIComponent(pedida));
-    if(!r.ok)throw 0;
-    const d=await r.json();
-    if(pedida!==linha)return;
-    grupo.clearLayers();
-    for(const o of d){
-      const min=Math.max(0,Math.round((Date.now()/1000-o.hora)/60));
-      const texto=document.createElement('div');
-      texto.textContent=`Carro ${o.carro}, ${o.vel} km/h, há ${min} min`;
-      L.circleMarker([o.lat,o.lon],{radius:9,color:'#14213d',weight:3,fillColor:'#ffc400',fillOpacity:min>5?.3:1}).bindPopup(texto).addTo(grupo);
-    }
-    s.textContent=d.length?`${d.length} ônibus da linha ${pedida}`:`Nenhum ônibus da linha ${pedida} transmitindo agora.`;
-    if(enquadrar&&d.length){mapa.fitBounds(d.map(o=>[o.lat,o.lon]),{padding:[30,30],maxZoom:15});enquadrar=false;}
-  }catch(e){s.textContent='Não consegui buscar os dados. Tento de novo em 20 s.';}
+const rota=L.layerGroup().addTo(mapa),grupo=L.layerGroup().addTo(mapa);
+let linha='',sentido='',formas={},onibus=[],eu=null,ponto=null,marcaEu=null,seguir=false,enquadrar=false;
+let favs=[];try{favs=JSON.parse(localStorage.getItem('favs'))||[]}catch(e){}
+function botao(pai,texto,ativo,acao){const b=document.createElement('button');b.textContent=texto;b.className=ativo?'on':'';b.onclick=acao;pai.append(b)}
+function menus(){
+  $('favs').replaceChildren();favs.forEach(n=>botao($('favs'),'★ '+n,n===linha,()=>buscar(n)));
+  $('fav').textContent=favs.includes(linha)?'★':'☆';
+  $('dirs').replaceChildren();
+  const ids=Object.keys(formas);
+  if(ids.length){botao($('dirs'),'Todos',!sentido,()=>escolher(''));
+    ids.forEach(k=>botao($('dirs'),'→ '+formas[k].nome,k===sentido,()=>escolher(k)))}
 }
-document.getElementById('f').onsubmit=e=>{
-  e.preventDefault();
-  linha=document.getElementById('l').value.trim().toUpperCase();
-  enquadrar=true;grupo.clearLayers();s.textContent='Buscando…';atualizar();
+function escolher(k){sentido=k;ponto=null;enquadrar=true;desenharRota();if(eu)pontoPerto();menus();desenhar()}
+function desenharRota(){
+  rota.clearLayers();
+  for(const [k,f] of Object.entries(formas)){
+    if(sentido&&k!==sentido)continue;
+    L.polyline(f.trajeto,{color:k==='1'?'#e4572e':'#2a7fff',weight:4,opacity:.7}).addTo(rota);
+    if(sentido)f.paradas.forEach(p=>L.circleMarker([p.lat,p.lon],{radius:6,color:'#2a7fff',fillColor:'#fff',fillOpacity:1})
+      .on('click',()=>{ponto=p;desenhar()}).addTo(rota));
+  }
+}
+function pontoPerto(){
+  const f=formas[sentido];if(!f||!f.paradas.length)return;
+  ponto=f.paradas.reduce((a,b)=>mapa.distance(eu,[b.lat,b.lon])<mapa.distance(eu,[a.lat,a.lon])?b:a);
+}
+function previsao(){
+  $('prev').hidden=!linha||!formas||!Object.keys(formas).length;
+  if(!sentido){$('prev').textContent='Escolha o sentido para ver pontos e previsão.';return}
+  if(!ponto){$('prev').textContent='Toque em um ponto (ou em 📍) para ver a previsão.';return}
+  const t=onibus.filter(o=>o.sentido===sentido&&o.m!==null&&o.m<ponto.m&&Date.now()/1000-o.hora<300).map(o=>{
+    const v=Math.min(10,Math.max(2.2,o.media||4.7));
+    return Math.max(0,Math.round(((ponto.m-o.m)/v-(Date.now()/1000-o.hora))/60))}).sort((a,b)=>a-b).slice(0,3);
+  $('prev').textContent=`${ponto.nome}: `+(t.length?'aprox. '+t.map(m=>m<1?'chegando':m+' min').join(', '):'sem previsão agora.');
+}
+function desenhar(){
+  grupo.clearLayers();
+  const d=onibus.filter(o=>!sentido||o.sentido===sentido);
+  const perto=eu&&d.length?d.reduce((a,b)=>mapa.distance(eu,[b.lat,b.lon])<mapa.distance(eu,[a.lat,a.lon])?b:a):null;
+  for(const o of d){
+    const min=Math.max(0,Math.round((Date.now()/1000-o.hora)/60));
+    const seta=o.rumo===null?'':`<i style="transform:rotate(${Math.round(o.rumo)}deg)">▲</i>`;
+    const icon=L.divIcon({className:'',iconSize:[34,34],html:`<div class="bus ${o===perto?'perto':''}">🚌${seta}</div>`});
+    const texto=document.createElement('div');
+    texto.textContent=`Carro ${o.carro}, ${o.vel} km/h, há ${min} min`;
+    L.marker([o.lat,o.lon],{icon,opacity:min>5?.4:1}).bindPopup(texto,{autoPan:false}).addTo(grupo);
+  }
+  if(linha){
+    let t=d.length?`${d.length} ônibus da linha ${linha}`:`Nenhum ônibus da linha ${linha} nesta seleção agora.`;
+    if(perto){const m=mapa.distance(eu,[perto.lat,perto.lon]);t+=`. Mais perto (em linha reta): ${m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km'}`}
+    const sem=onibus.filter(o=>o.sentido===null).length;
+    if(sentido&&sem)t+=`. ${sem} ainda sem sentido identificado (veja em Todos)`;
+    $('s').textContent=t;
+  }
+  previsao();
+  if(enquadrar&&d.length){mapa.fitBounds(d.map(o=>[o.lat,o.lon]).concat(eu?[eu]:[]),{padding:[30,30],maxZoom:15});enquadrar=false}
+}
+async function pedir(u){const r=await fetch(u);if(!r.ok)throw 0;return r.json()}
+async function atualizar(){
+  if(!linha)return;const pedida=linha;
+  try{const d=await pedir('/api?linha='+encodeURIComponent(pedida));if(pedida!==linha)return;onibus=d;desenhar()}
+  catch(e){$('s').textContent='Não consegui buscar os dados. Tento de novo em 20 s.'}
+}
+async function buscar(n){
+  linha=n;$('l').value=n;sentido='';ponto=null;formas={};onibus=[];enquadrar=true;
+  rota.clearLayers();grupo.clearLayers();menus();$('prev').hidden=true;$('s').textContent='Buscando…';
+  atualizar();
+  try{const d=await pedir('/trajeto?linha='+encodeURIComponent(n));if(n!==linha)return;formas=d;desenharRota();menus();previsao()}catch(e){}
+}
+$('f').onsubmit=e=>{e.preventDefault();const n=$('l').value.trim().toUpperCase();if(n)buscar(n)};
+$('fav').onclick=()=>{if(!linha)return;favs=favs.includes(linha)?favs.filter(n=>n!==linha):[...favs,linha];
+  try{localStorage.setItem('favs',JSON.stringify(favs))}catch(e){}menus()};
+$('eu').onclick=()=>{
+  if(eu){mapa.setView(eu,15);return}
+  if(!navigator.geolocation||!isSecureContext){$('s').textContent='A localização só funciona em localhost ou HTTPS.';return}
+  if(seguir!==false)return;
+  seguir=navigator.geolocation.watchPosition(p=>{
+    const primeira=!eu;eu=[p.coords.latitude,p.coords.longitude];
+    if(!marcaEu)marcaEu=L.circleMarker(eu,{radius:8,color:'#fff',fillColor:'#2a7fff',fillOpacity:1}).addTo(mapa);
+    marcaEu.setLatLng(eu);
+    if(primeira){mapa.setView(eu,15);if(!ponto)pontoPerto()}
+    desenhar();
+  },()=>{$('s').textContent='Não consegui obter sua localização.';navigator.geolocation.clearWatch(seguir);seguir=false},{enableHighAccuracy:true});
 };
-setInterval(atualizar,20000);
+menus();setInterval(atualizar,20000);
 </script></body></html>"""
 
 
 class App(BaseHTTPRequestHandler):
     def responder(self, status, tipo, corpo):
+        if isinstance(corpo, str):
+            corpo, tipo = corpo.encode(), tipo + "; charset=utf-8"
         self.send_response(status)
-        self.send_header("Content-Type", tipo + "; charset=utf-8")
+        self.send_header("Content-Type", tipo)
         self.end_headers()
-        self.wfile.write(corpo.encode())
+        self.wfile.write(corpo)
 
     def do_GET(self):
         url = urlparse(self.path)
+        linha = parse_qs(url.query).get("linha", [""])[0].strip().upper()
         if url.path == "/":
             return self.responder(200, "text/html", PAGINA)
+        if url.path == "/manifest.json":
+            return self.responder(200, "application/manifest+json", json.dumps(MANIFESTO))
+        if url.path in ("/icone-192.png", "/icone-512.png"):
+            return self.responder(200, "image/png", icone(int(url.path[7:10])))
+        if url.path == "/trajeto":
+            dados = {k: {c: s[c] for c in ("nome", "trajeto", "paradas")}
+                     for k, s in sorted(linhas.get(linha, {}).items())}
+            return self.responder(200, "application/json", json.dumps(dados))
         if url.path != "/api":
             return self.responder(404, "text/plain", "Não encontrado")
-        linha = parse_qs(url.query).get("linha", [""])[0].strip().upper()
         try:
-            dados = [o for o in posicoes() if o["linha"] == linha]
+            dados = [detalhar(o) for o in posicoes() if o["linha"] == linha]
             self.responder(200, "application/json", json.dumps(dados))
         except Exception as e:
             print("Erro:", e)
