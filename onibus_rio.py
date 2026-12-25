@@ -904,6 +904,14 @@ function marcarFavoritos(){
       icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[6,26],html:'<div style="font-size:24px;line-height:28px">📌</div>'})})
       .bindTooltip(nome).bindPopup(caixa).addTo(camadaPts);
   }
+  for(const x of dests){
+    const caixa=document.createElement('div');caixa.className='cep';
+    botao(caixa,`Ir para ${x.apelido}`,false,()=>{mapa.closePopup();irPara(x)});
+    const nome=document.createElement('span');nome.textContent=x.apelido;
+    L.marker([x.lat,x.lon],{zIndexOffset:600,
+      icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,14],html:'<div style="font-size:24px;line-height:28px">⭐</div>'})})
+      .bindTooltip(nome).bindPopup(caixa).addTo(camadaPts);
+  }
 }
 function menus(){
   marcarFavoritos();
