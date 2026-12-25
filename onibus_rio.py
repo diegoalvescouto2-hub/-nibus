@@ -671,6 +671,7 @@ PAGINA = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700;800&display=swap">
 <style>
 :root{--cartao:#fff;--suave:#eef0f4;--texto:#14213d;--fraco:#687089;--barra:68px;--folha:120px;--filtro:saturate(.45) brightness(1.06) contrast(.92);color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{--cartao:#171d2b;--suave:#252d40;--texto:#f2f4f8;--fraco:#9aa3b8;--filtro:invert(1) hue-rotate(180deg) saturate(.35) brightness(.9)}}
@@ -735,6 +736,55 @@ h1{font-size:28px;margin:0 0 16px}h2{font-size:13px;text-transform:uppercase;col
 #lenda{margin-top:8px;width:fit-content;background:var(--cartao);border-radius:14px;padding:6px 12px;font-size:12px;box-shadow:0 4px 16px #0002}
 #fabs #tr{font-size:22px}#fabs #tr.on{background:#14213d;box-shadow:inset 0 -3px #ffc400}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--cartao);color:var(--texto)}
+/* visual novo: sinalização de ponto de ônibus + calçadão */
+:root{--barra:72px;--borda:#e1e5ee;--suave:#f0f2f7;--sombra:0 8px 28px #14213d29}
+@media(prefers-color-scheme:dark){:root{--borda:#313a52;--sombra:0 8px 28px #0008}}
+html,body,button,input{font-family:Barlow,system-ui,sans-serif}
+body{font-size:16px}
+button{font-size:15px;transition:background .15s,transform .1s}
+button:focus-visible{outline:3px solid #2a7fff;outline-offset:2px}
+#f,#onde{border:2px solid transparent}
+#f:focus-within,#onde:focus-within{border-color:#ffc400}
+#f{box-shadow:var(--sombra)}
+#dirs{flex-wrap:wrap;overflow:visible;gap:6px;padding:6px;border-radius:20px;box-shadow:var(--sombra)}
+#dirs button{flex:1 1 40%;white-space:normal;line-height:1.2;min-height:42px;border-radius:14px;background:var(--suave)}
+#dirs button:first-child{flex:0 0 auto}
+#estilos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:8px;border-radius:20px;box-shadow:var(--sombra)}
+#estilos button{display:grid;gap:6px;justify-items:center;padding:8px 4px;border-radius:14px;white-space:normal}
+#estilos button::before{content:"";width:100%;height:30px;border-radius:9px;background:linear-gradient(115deg,#f3efe6 45%,#fff 45% 55%,#a9d3f5 55%)}
+#estilos button:nth-child(2)::before{background:linear-gradient(115deg,#fbe9b0 45%,#fff 45% 55%,#7cc4f0 55%)}
+#estilos button:nth-child(3)::before{background:linear-gradient(115deg,#eee 45%,#fff 45% 55%,#cfd6da 55%)}
+#estilos button:nth-child(4)::before{background:linear-gradient(115deg,#20242c 45%,#4a5160 45% 55%,#10151f 55%)}
+#estilos button:nth-child(5)::before{background:linear-gradient(115deg,#f7f3ea 45%,#ffd98a 45% 55%,#c5e3c0 55%)}
+nav button.on,#fabs #tr.on{background:#ffc400!important;color:#14213d;box-shadow:inset 0 0 0 2px #14213d}
+#fabs button{border:1px solid var(--borda);box-shadow:var(--sombra)}
+#folha{box-shadow:var(--sombra);border-top:4px solid #ffc400}
+#acoes{flex-wrap:wrap}
+#acoes button{flex:1 1 30%;min-height:44px;border:1px solid var(--borda)}
+#acoes #salvar{background:#ffc400;color:#14213d}
+#abas{border-top-color:var(--borda);box-shadow:0 -4px 16px #0001}
+#abas button{font-size:13px}
+#abas button svg{padding:4px 16px;border-radius:99px;transition:background .2s}
+#abas button.on svg{background:#ffc400;color:#14213d;padding:4px 16px}
+#tela,#tela-fav{padding-left:max(16px,calc(50% - 260px));padding-right:max(16px,calc(50% - 260px))}
+h1{font-size:30px;line-height:1.1;font-weight:800;padding-bottom:22px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='12'%3E%3Cpath d='M0 6Q10 0 20 6T40 6' fill='none' stroke='%23ffc400' stroke-width='4'/%3E%3C/svg%3E") repeat-x bottom}
+h2{display:flex;align-items:center;gap:10px;text-transform:none;font-size:18px;color:var(--texto);margin:24px 0 8px}
+h2::after{content:"";flex:1;height:1px;background:var(--borda)}
+#lista{gap:10px}
+#tela button{border:1px solid var(--borda);border-radius:16px}
+#tela #lista button{position:relative;padding:14px 36px 14px 16px;background:var(--cartao);box-shadow:0 3px 10px #14213d12;line-height:1.3;font-weight:700}
+#lista button::after,#tela-fav nav button::after{content:"›";position:absolute;right:15px;top:50%;transform:translateY(-50%);font-size:24px;color:#d99b00}
+#lista button small{font-size:14px;line-height:1.45}
+#tela #lista button.acao{background:var(--suave);box-shadow:none}
+.selos{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.selos span{background:#ffc400;color:#14213d;border:2px solid #14213d;border-radius:8px;padding:1px 9px;font-weight:800;font-size:14px}
+#sem,#no-mapa{width:100%;margin-top:4px}
+#tela #onde{border:2px solid var(--borda)}
+#tela #onde button{border:0}
+#tela-fav nav button{position:relative;padding:16px 36px 16px 16px;border:1px solid var(--borda);border-left:6px solid #ffc400;background:var(--cartao)}
+#dsalvos button{width:100%}
+#tela-fav nav:empty{padding:14px;border:2px dashed var(--borda);border-radius:16px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
 <div id="mapa"></div>
 <div id="topo"><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
@@ -919,7 +969,10 @@ function aba(n){
 // vez: descarta respostas que chegam depois que a pessoa já mudou de tela
 let vez=0,vendo='',marcando='',origem=null,destino=null,marcaO=null,marcaD=null;
 function tela(n,titulo,aviso){aba(n);$('titulo').textContent=titulo;$('aviso').textContent=aviso;$('lista').replaceChildren();return vez}
-function item(texto,detalhe,acao){const b=document.createElement('button'),p=document.createElement('small');b.type='button';b.textContent=texto;p.textContent=detalhe;b.append(p);b.onclick=acao;$('lista').append(b)}
+function item(texto,detalhe,acao,selos=[]){const b=document.createElement('button'),p=document.createElement('small');b.type='button';b.textContent=texto;p.textContent=detalhe;b.append(p);b.onclick=acao;
+  if(selos.length){const c=document.createElement('span');c.className='selos';for(const n of selos){const e=document.createElement('span');e.textContent=n;c.append(e,' ')}b.prepend(c)}
+  else if(!detalhe)b.className='acao';
+  $('lista').append(b)}
 const dist=m=>m<1000?m+' m':(m/1000).toFixed(1)+' km';
 const tempo=t=>t.length?t.map(m=>m<1?'chegando':'~'+m+' min').join(', '):'sem previsão agora';
 function localizar(){return new Promise((ok,erro)=>{
@@ -949,7 +1002,7 @@ async function pontosPerto(){
     p=origem}
   try{const d=await pedir(`/perto?lat=${p[0]}&lon=${p[1]}`+filtro());if(v!==vez)return;
     $('aviso').textContent=d.length?'Distâncias em linha reta.':'Nenhum ponto a menos de 800 m.';
-    d.forEach(x=>item(`${x.nome} · ${dist(x.dist)}`,x.linhas.join(' · '),()=>verPonto(x.id)));
+    d.forEach(x=>item(`${x.nome} · ${dist(x.dist)}`,'',()=>verPonto(x.id),x.linhas));
     if(!eu)item('Mudar onde estou','',()=>marcar('perto','Toque no mapa onde você está.'));
   }catch(e){if(v===vez)$('aviso').textContent='Não consegui buscar os pontos. Tente de novo.'}
 }
@@ -960,7 +1013,7 @@ async function verPonto(id,atualizando){
     if(!d)throw 0;
     $('titulo').textContent=d.nome;$('lista').replaceChildren();
     $('aviso').textContent=d.gps?'Previsões estimadas pelo GPS.':'GPS indisponível agora. Linhas deste ponto:';
-    d.linhas.forEach(x=>item(`${x.linha} → ${x.destino}`,tempo(x.min),()=>buscar(x.linha,{sentido:x.sentido,lat:d.lat,lon:d.lon})));
+    d.linhas.forEach(x=>item(`→ ${x.destino}`,tempo(x.min),()=>buscar(x.linha,{sentido:x.sentido,lat:d.lat,lon:d.lon}),[x.linha]));
   }catch(e){if(v===vez)$('aviso').textContent='Não consegui atualizar este ponto.'}
 }
 async function calcular(baldear){
@@ -977,14 +1030,14 @@ async function calcular(baldear){
     if(!d.length&&!baldear){baldear=true;d=await pedir(u+'&bald=1');if(v!==vez)return}
     $('aviso').textContent=!d.length?'Nenhuma opção, nem com uma baldeação, com pontos a até 700 m da saída e do destino.':baldear?'Mais rápida primeiro (estimativa), com 1 baldeação e 10 min de espera na troca. Caminhadas em linha reta.':'Mais rápida primeiro (estimativa), sem baldeação. Caminhadas em linha reta.';
     d.forEach(o=>{const b=o.troca;
-      item(`~${o.total} min · `+(b?`${o.linha} + ${b.linha} → ${b.destino}`:`${o.linha} → ${o.destino}`),
+      item(`~${o.total} min · `+`→ ${b?b.destino:o.destino}`,
         `Suba em ${o.sobe.nome} (${dist(o.ate)} a pé). Desça em ${o.desce}`+
         (b?`. Ande ${dist(b.ape)} até ${b.sobe.nome} e pegue a ${b.linha}. Desça em ${b.desce}`:'')+
         ` (${dist(o.depois)} até o destino). ${dist(o.viagem+(b?b.viagem:0))} de ônibus. Próximo ${o.linha}: ${tempo(o.min)}. Trânsito medido em ${o.medido}% do trajeto.`+
         (o.sem_previsao?` Espera presumida de 15 min.`:''),
         ()=>{
           if(marcaD){marcaD.remove();marcaD=null}
-          buscar(o.linha,{sentido:o.sentido,lat:o.sobe.lat,lon:o.sobe.lon,plano:{...o,de:p,para:destino}})})});
+          buscar(o.linha,{sentido:o.sentido,lat:o.sobe.lat,lon:o.sobe.lon,plano:{...o,de:p,para:destino}})},b?[o.linha,b.linha]:[o.linha])});
     if(!baldear)item('🔁 Ver opções com baldeação','',()=>calcular(true));
     else item('Ver linhas diretas','',()=>calcular());
     item('Mudar de onde saio','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));
