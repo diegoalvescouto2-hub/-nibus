@@ -279,6 +279,69 @@ def como_chegar(origem, destino, raio=700):
     return opcoes
 
 
+def com_baldeacao(origem, destino, raio=700, troca=300):
+    """Uma troca: desce da 1ª linha e anda até `troca` metros para pegar a 2ª."""
+    def por_linha(lugar):
+        r = {}
+        for d, p in proximos(raio, lugar):
+            for linha, sentido, m in p["linhas"]:
+                r.setdefault((linha, sentido), []).append((d, m, p))
+        return r
+    ida, volta = por_linha(origem), por_linha(destino)
+    # linhas que já vão direto não entram na baldeação
+    diretas = {k[0] for k in ida.keys() & volta.keys()
+               if any(b[1] > a[1] for a in ida[k] for b in volta[k])}
+    def celula(p):
+        return int(p["lat"] // .003), int(p["lon"] // .0033)
+    grade = {}  # pontos onde dá para embarcar na 2ª linha
+    for (linha, sentido), fins in volta.items():
+        if linha in diretas:
+            continue
+        for p in linhas[linha][sentido]["paradas"]:
+            depois = [f for f in fins if f[1] > p["m"]]
+            if depois:
+                f = min(depois, key=lambda f: f[0] + .1 * (f[1] - p["m"]))
+                grade.setdefault(celula(p), []).append((linha, sentido, p, f))
+    melhores = {}  # (linha1, linha2) -> (custo, ...)
+    for (l1, s1), inicios in ida.items():
+        if l1 in diretas:
+            continue
+        for x in linhas[l1][s1]["paradas"]:
+            antes = [a for a in inicios if a[1] < x["m"]]
+            if not antes:
+                continue
+            a = min(antes, key=lambda a: a[0] + .1 * (x["m"] - a[1]))
+            i, j = celula(x)
+            for di in (-1, 0, 1):
+                for dj in (-1, 0, 1):
+                    for l2, s2, y, f in grade.get((i + di, j + dj), []):
+                        if l2 == l1:
+                            continue
+                        pe = metros((x["lat"], x["lon"]), (y["lat"], y["lon"]))
+                        if pe > troca:
+                            continue
+                        custo = a[0] + pe + f[0] + .1 * (x["m"] - a[1] + f[1] - y["m"])
+                        if (l1, l2) not in melhores or custo < melhores[l1, l2][0]:
+                            melhores[l1, l2] = (custo, s1, s2, a, x, y, f, pe)
+    def ponto(p):
+        return {k: p[k] for k in ("nome", "lat", "lon")}
+    opcoes = []
+    for (l1, l2), (_, s1, s2, a, x, y, f, pe) in sorted(melhores.items(), key=lambda i: i[1][0])[:5]:
+        opcoes.append({"linha": l1, "sentido": s1, "destino": linhas[l1][s1]["nome"],
+            "sobe": ponto(a[2]), "desce": x["nome"], "desce_em": [x["lat"], x["lon"]],
+            "trecho": trecho(linhas[l1][s1], a[1], x["m"]), "ate": round(a[0]),
+            "viagem": round(x["m"] - a[1]), "_m": a[1], "depois": round(f[0]),
+            "troca": {"linha": l2, "destino": linhas[l2][s2]["nome"], "sobe": ponto(y),
+                "desce": f[2]["nome"], "desce_em": [f[2]["lat"], f[2]["lon"]],
+                "trecho": trecho(linhas[l2][s2], y["m"], f[1]), "ape": round(pe),
+                "viagem": round(f[1] - y["m"])}})
+    t = chegadas([(o["linha"], o["sentido"], o["_m"]) for o in opcoes]) if opcoes else {}
+    for o in opcoes:
+        m = o.pop("_m")
+        o["min"] = t[o["linha"], o["sentido"], m] if t else []
+    return opcoes
+
+
 def procurar_local(q):
     """Endereço -> coordenadas, pelo Nominatim (OpenStreetMap): no máximo 1 pedido por segundo."""
     q = q.strip()[:120]
@@ -465,10 +528,19 @@ function desenharRota(){
 function desenharViagem(){
   const sobe=[plano.sobe.lat,plano.sobe.lon],ape={color:'#687089',weight:4,dashArray:'2 8'};
   L.polyline([plano.de,sobe],ape).addTo(rota);
-  L.polyline([plano.desce_em,plano.para],ape).addTo(rota);
+  const b=plano.troca;
+  L.polyline([plano.desce_em,b?[b.sobe.lat,b.sobe.lon]:plano.para],ape).addTo(rota);
+  if(b){
+    L.polyline([b.desce_em,plano.para],ape).addTo(rota);
+    L.polyline(b.trecho,{color:'#14213d',weight:8}).addTo(rota);
+    L.polyline(b.trecho,{color:'#7ad151',weight:4}).addTo(rota);
+    for(const [pos,texto] of [[[b.sobe.lat,b.sobe.lon],'Pegue a '+b.linha],[b.desce_em,'Destino: desça aqui']])
+      L.circleMarker(pos,{radius:9,color:'#14213d',weight:3,fillColor:'#7ad151',fillOpacity:1})
+        .bindTooltip(texto,{permanent:true,direction:'bottom'}).addTo(rota);
+  }
   L.polyline(plano.trecho,{color:'#14213d',weight:8}).addTo(rota);
   L.polyline(plano.trecho,{color:'#ffc400',weight:4}).addTo(rota);
-  for(const [pos,texto] of [[sobe,'Suba aqui'],[plano.desce_em,'Desça aqui']])
+  for(const [pos,texto] of [[sobe,'Suba aqui'],[plano.desce_em,plano.troca?'Troque aqui':'Desça aqui']])
     L.circleMarker(pos,{radius:9,color:'#14213d',weight:3,fillColor:'#ffc400',fillOpacity:1})
       .bindTooltip(texto,{permanent:true,direction:'top'}).addTo(rota);
   L.marker(plano.para).addTo(rota);
@@ -567,19 +639,28 @@ async function verPonto(id,atualizando){
     d.linhas.forEach(x=>item(`${x.linha} → ${x.destino}`,tempo(x.min),()=>buscar(x.linha,{sentido:x.sentido,lat:d.lat,lon:d.lon})));
   }catch(e){if(v===vez)$('aviso').textContent='Não consegui atualizar este ponto.'}
 }
-async function calcular(){
-  const v=tela('ir','Como chegar','Procurando linhas diretas…');
+async function calcular(baldear){
+  baldear=baldear===true;
+  const v=tela('ir','Como chegar',baldear?'Procurando com baldeação…':'Procurando linhas diretas…');
   if(!destino){$('aviso').textContent='Digite um endereço ou marque o destino no mapa.';return}
   let p=origem;
   if(!p)try{p=await localizar()}catch(e){
     if(v!==vez)return;
     $('aviso').textContent='Sem acesso à sua localização.';item('Marcar de onde saio no mapa','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));return}
-  try{const d=await pedir(`/ir?lat=${p[0]}&lon=${p[1]}&dlat=${destino[0]}&dlon=${destino[1]}`);if(v!==vez)return;
-    $('aviso').textContent=d.length?'Sem baldeação. Caminhadas em linha reta.':'Nenhuma linha direta com pontos a até 700 m da saída e do destino. Trajetos com baldeação ainda não são calculados.';
-    d.forEach(o=>item(`${o.linha} → ${o.destino}`,`Suba em ${o.sobe.nome} (${dist(o.ate)} a pé). Desça em ${o.desce} (${dist(o.depois)} até o destino). ${dist(o.viagem)} de ônibus. Próximo: ${tempo(o.min)}.`,
-      ()=>{
-        if(marcaD){marcaD.remove();marcaD=null}
-        buscar(o.linha,{sentido:o.sentido,lat:o.sobe.lat,lon:o.sobe.lon,plano:{...o,de:p,para:destino}})}));
+  try{const u=`/ir?lat=${p[0]}&lon=${p[1]}&dlat=${destino[0]}&dlon=${destino[1]}`;
+    let d=await pedir(u+(baldear?'&bald=1':''));if(v!==vez)return;
+    if(!d.length&&!baldear){baldear=true;d=await pedir(u+'&bald=1');if(v!==vez)return}
+    $('aviso').textContent=!d.length?'Nenhuma opção, nem com uma baldeação, com pontos a até 700 m da saída e do destino.':baldear?'Com 1 baldeação. Previsão só do 1º ônibus. Caminhadas em linha reta.':'Sem baldeação. Caminhadas em linha reta.';
+    d.forEach(o=>{const b=o.troca;
+      item(b?`${o.linha} + ${b.linha} → ${b.destino}`:`${o.linha} → ${o.destino}`,
+        `Suba em ${o.sobe.nome} (${dist(o.ate)} a pé). Desça em ${o.desce}`+
+        (b?`. Ande ${dist(b.ape)} até ${b.sobe.nome} e pegue a ${b.linha}. Desça em ${b.desce}`:'')+
+        ` (${dist(o.depois)} até o destino). ${dist(o.viagem+(b?b.viagem:0))} de ônibus. Próximo ${o.linha}: ${tempo(o.min)}.`,
+        ()=>{
+          if(marcaD){marcaD.remove();marcaD=null}
+          buscar(o.linha,{sentido:o.sentido,lat:o.sobe.lat,lon:o.sobe.lon,plano:{...o,de:p,para:destino}})})});
+    if(!baldear)item('🔁 Ver opções com baldeação','',()=>calcular(true));
+    else item('Ver linhas diretas','',()=>calcular());
     item('Mudar de onde saio','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));
   }catch(e){if(v===vez)$('aviso').textContent='Não consegui calcular. Tente de novo.'}
 }
@@ -591,7 +672,7 @@ $('onde').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!
   }catch(e){if(v===vez)$('aviso').textContent='A busca de endereço falhou. Marque o destino no mapa.'}
 };
 $('no-mapa').onclick=()=>marcar('destino','Toque no mapa no seu destino.');
-$('a-perto').onclick=pontosPerto;$('a-ir').onclick=calcular;
+$('a-perto').onclick=pontosPerto;$('a-ir').onclick=()=>calcular();
 $('todas').onclick=()=>verPonto(ponto.id);
 $('l').oninput=()=>{$('x').hidden=!$('l').value};
 $('x').onclick=()=>{
@@ -615,7 +696,7 @@ async function buscar(n,alvo){
       if(!ponto)$('s').textContent='Esse ponto não está mais no trajeto da linha.';
     }
     desenharRota();menus();
-    if(plano)mapa.fitBounds(plano.trecho.concat([plano.de,plano.para]),{paddingTopLeft:[30,140],paddingBottomRight:[70,220]});
+    if(plano)mapa.fitBounds(plano.trecho.concat(plano.troca?plano.troca.trecho:[],[plano.de,plano.para]),{paddingTopLeft:[30,140],paddingBottomRight:[70,220]});
     if(alvo&&ponto)desenhar();else previsao()}catch(e){console.error(e);$('s').textContent='Erro ao desenhar o trajeto: '+(e&&e.message||e)}
 }
 $('f').onsubmit=e=>{e.preventDefault();const n=$('l').value.trim().toUpperCase();if(n)buscar(n)};
@@ -689,7 +770,8 @@ class App(BaseHTTPRequestHandler):
                 elif url.path == "/ponto":
                     dados = no_ponto(q.get("id"))
                 else:
-                    dados = como_chegar((float(q["lat"]), float(q["lon"])),
+                    buscar = com_baldeacao if q.get("bald") == "1" else como_chegar
+                    dados = buscar((float(q["lat"]), float(q["lon"])),
                                         (float(q["dlat"]), float(q["dlon"])))
                 return self.responder(200, "application/json", json.dumps(dados))
             except (KeyError, ValueError):
