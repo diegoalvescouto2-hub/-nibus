@@ -226,6 +226,18 @@ def no_ponto(pid):
             "gps": t is not None, "linhas": lista}
 
 
+def trecho(s, m1, m2):
+    """Pedaço do trajeto entre duas distâncias percorridas."""
+    t, ac = s["trajeto"], s["acum"]
+    def em(m):
+        for i in range(len(t) - 1):
+            if ac[i+1] >= m:
+                u = max(0, min(1, (m - ac[i]) / (ac[i+1] - ac[i] or 1)))
+                return (t[i][0] + u * (t[i+1][0] - t[i][0]), t[i][1] + u * (t[i+1][1] - t[i][1]))
+        return t[-1]
+    return [em(m1)] + [p for p, m in zip(t, ac) if m1 < m < m2] + [em(m2)]
+
+
 def como_chegar(origem, destino, raio=700):
     """Linhas diretas: embarca perto da origem e desce, mais adiante, perto do destino."""
     def por_linha(lugar):
@@ -245,6 +257,7 @@ def como_chegar(origem, destino, raio=700):
         linha, sentido = chave
         opcoes.append({"linha": linha, "sentido": sentido, "destino": linhas[linha][sentido]["nome"],
             "sobe": {k: a[2][k] for k in ("nome", "lat", "lon")}, "desce": b[2]["nome"],
+            "desce_em": [b[2]["lat"], b[2]["lon"]], "trecho": trecho(linhas[linha][sentido], a[1], b[1]),
             "ate": round(a[0]), "depois": round(b[0]), "viagem": round(b[1] - a[1]), "_m": a[1]})
     opcoes.sort(key=lambda o: o["ate"] + o["depois"] + .1 * o["viagem"])
     opcoes = opcoes[:8]
@@ -352,6 +365,9 @@ h1{font-size:28px;margin:0 0 16px}h2{font-size:13px;text-transform:uppercase;col
 #abas button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--fraco);font-size:12px}
 #abas button.on{color:var(--texto)}#abas button.on svg{background:#ffc400;color:#14213d;border-radius:99px;padding:3px 14px}
 #abas svg{box-sizing:content-box}
+.voce{width:18px;height:18px;border-radius:50%;background:#2a7fff;border:3px solid #fff;box-shadow:0 0 0 0 #2a7fff99;animation:pulso 2s infinite}
+.voce b{position:absolute;left:50%;top:22px;transform:translateX(-50%);white-space:nowrap;background:#14213d;color:#fff;border-radius:99px;padding:2px 8px;font:700 11px system-ui}
+@keyframes pulso{70%{box-shadow:0 0 0 16px #2a7fff00}100%{box-shadow:0 0 0 0 #2a7fff00}}
 .bus{position:relative;box-sizing:border-box;width:44px;height:26px;border-radius:9px;background:#ffc400;color:#14213d;border:2px solid #fff;box-shadow:0 2px 8px #0006;text-align:center;font:800 12px/22px system-ui}
 .bus i{position:absolute;left:14px;top:-13px;width:12px;height:48px;font:11px/11px system-ui;color:#14213d;text-shadow:0 0 3px #fff;font-style:normal}
 .perto{background:#2a7fff;color:#fff}
@@ -406,7 +422,7 @@ function usar(k){
 }
 mapa.setMaxZoom(19);
 const rota=L.layerGroup().addTo(mapa),grupo=L.layerGroup().addTo(mapa);
-let linha='',sentido='',formas={},onibus=[],eu=null,ponto=null,marcaEu=null,seguir=false,enquadrar=false;
+let linha='',sentido='',formas={},onibus=[],eu=null,ponto=null,marcaEu=null,seguir=false,enquadrar=false,plano=null,centrar=false;
 let favs=[];try{favs=JSON.parse(localStorage.getItem('favs'))||[]}catch(e){}
 function botao(pai,texto,ativo,acao){const b=document.createElement('button');b.textContent=texto;b.className=ativo?'on':'';b.onclick=acao;pai.append(b)}
 let pts=[];try{pts=JSON.parse(localStorage.getItem('pontos'))||[]}catch(e){}
@@ -428,10 +444,23 @@ function desenharRota(){
   for(const [k,f] of Object.entries(formas)){
     if(sentido&&k!==sentido)continue;
     L.polyline(f.trajeto,{color:'#fff',weight:9,opacity:.9}).addTo(rota);
-    L.polyline(f.trajeto,{color:k==='1'?'#e4572e':'#2a7fff',weight:5}).addTo(rota);
+    const viagem=plano&&k===sentido&&k===plano.sentido&&linha===plano.linha;
+    L.polyline(f.trajeto,{color:k==='1'?'#e4572e':'#2a7fff',weight:5,opacity:viagem?.35:1}).addTo(rota);
+    if(viagem)desenharViagem();
     if(sentido)f.paradas.forEach(p=>L.circleMarker([p.lat,p.lon],{radius:5,weight:2,color:'#14213d',fillColor:'#fff',fillOpacity:1})
       .on('click',()=>{ponto=p;menus();desenhar()}).addTo(rota));
   }
+}
+function desenharViagem(){
+  const sobe=[plano.sobe.lat,plano.sobe.lon],ape={color:'#687089',weight:4,dashArray:'2 8'};
+  L.polyline([plano.de,sobe],ape).addTo(rota);
+  L.polyline([plano.desce_em,plano.para],ape).addTo(rota);
+  L.polyline(plano.trecho,{color:'#14213d',weight:8}).addTo(rota);
+  L.polyline(plano.trecho,{color:'#ffc400',weight:4}).addTo(rota);
+  for(const [pos,texto] of [[sobe,'Suba aqui'],[plano.desce_em,'Desça aqui']])
+    L.circleMarker(pos,{radius:9,color:'#14213d',weight:3,fillColor:'#ffc400',fillOpacity:1})
+      .bindTooltip(texto,{permanent:true,direction:'top'}).addTo(rota);
+  L.marker(plano.para).addTo(rota);
 }
 function pontoPerto(){
   const f=formas[sentido];if(!f||!f.paradas.length)return;
@@ -497,13 +526,13 @@ const tempo=t=>t.length?t.map(m=>m<1?'chegando':'~'+m+' min').join(', '):'sem pr
 function localizar(){return new Promise((ok,erro)=>{
   if(eu)return ok(eu);
   if(!navigator.geolocation||!isSecureContext)return erro();
-  navigator.geolocation.getCurrentPosition(p=>ok([p.coords.latitude,p.coords.longitude]),erro,{enableHighAccuracy:true,timeout:10000});
+  navigator.geolocation.getCurrentPosition(p=>{acompanhar();ok([p.coords.latitude,p.coords.longitude])},erro,{enableHighAccuracy:true,timeout:10000});
 })}
 function marcar(qual,titulo){aba('mapa');marcando=qual;$('s').textContent=titulo}
 mapa.on('click',e=>{
   if(!marcando)return;const p=[e.latlng.lat,e.latlng.lng],qual=marcando;
   if(qual==='destino'){destino=p;marcaD=marcaD||L.marker(p).addTo(mapa);marcaD.setLatLng(p);calcular()}
-  else{origem=p;marcaO=marcaO||L.circleMarker(p,{radius:8,color:'#fff',fillColor:'#14213d',fillOpacity:1}).addTo(mapa);marcaO.setLatLng(p);qual==='perto'?pontosPerto():calcular()}
+  else{origem=p;marcaO=marcaO||L.marker(p,{interactive:false}).addTo(mapa);marcaO.setIcon(simbolo(eu?'Saída':'Você'));marcaO.setLatLng(p);qual==='perto'?pontosPerto():calcular()}
 });
 async function pontosPerto(){
   const v=tela('perto','Perto de mim','Procurando você…');let p;
@@ -537,7 +566,9 @@ async function calcular(){
   try{const d=await pedir(`/ir?lat=${p[0]}&lon=${p[1]}&dlat=${destino[0]}&dlon=${destino[1]}`);if(v!==vez)return;
     $('aviso').textContent=d.length?'Sem baldeação. Caminhadas em linha reta.':'Nenhuma linha direta com pontos a até 700 m da saída e do destino. Trajetos com baldeação ainda não são calculados.';
     d.forEach(o=>item(`${o.linha} → ${o.destino}`,`Suba em ${o.sobe.nome} (${dist(o.ate)} a pé). Desça em ${o.desce} (${dist(o.depois)} até o destino). ${dist(o.viagem)} de ônibus. Próximo: ${tempo(o.min)}.`,
-      ()=>buscar(o.linha,{sentido:o.sentido,lat:o.sobe.lat,lon:o.sobe.lon})));
+      ()=>{
+        if(marcaD){marcaD.remove();marcaD=null}
+        buscar(o.linha,{sentido:o.sentido,lat:o.sobe.lat,lon:o.sobe.lon,plano:{...o,de:p,para:destino}})}));
     item('Mudar de onde saio','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));
   }catch(e){if(v===vez)$('aviso').textContent='Não consegui calcular. Tente de novo.'}
 }
@@ -553,7 +584,7 @@ $('a-perto').onclick=pontosPerto;$('a-ir').onclick=calcular;
 $('todas').onclick=()=>verPonto(ponto.id);
 $('l').oninput=()=>{$('x').hidden=!$('l').value};
 $('x').onclick=()=>{
-  linha='';sentido='';formas={};onibus=[];ponto=null;enquadrar=false;$('l').value='';$('x').hidden=true;
+  linha='';plano=null;sentido='';formas={};onibus=[];ponto=null;enquadrar=false;$('l').value='';$('x').hidden=true;
   rota.clearLayers();grupo.clearLayers();menus();$('acoes').hidden=true;$('prev').hidden=true;
   $('s').textContent='Digite o número da linha para começar.';$('l').focus();
 };
@@ -562,7 +593,7 @@ $('a-mapa').onclick=()=>aba('mapa');$('a-fav').onclick=()=>aba('fav');
 new ResizeObserver(()=>document.documentElement.style.setProperty('--folha',$('folha').offsetHeight+'px')).observe($('folha'));
 async function buscar(n,alvo){
   aba('mapa');$('l').blur();
-  linha=n;$('l').value=n;$('x').hidden=false;sentido='';ponto=null;formas={};onibus=[];enquadrar=!alvo;
+  linha=n;plano=alvo&&alvo.plano||null;$('l').value=n;$('x').hidden=false;sentido='';ponto=null;formas={};onibus=[];enquadrar=!alvo;
   rota.clearLayers();grupo.clearLayers();menus();$('prev').hidden=true;$('s').textContent='Buscando…';
   atualizar();
   try{const d=await pedir('/trajeto?linha='+encodeURIComponent(n));if(n!==linha)return;formas=d;
@@ -572,7 +603,9 @@ async function buscar(n,alvo){
       mapa.setView([alvo.lat,alvo.lon],15);
       if(!ponto)$('s').textContent='Esse ponto não está mais no trajeto da linha.';
     }
-    desenharRota();menus();if(alvo&&ponto)desenhar();else previsao()}catch(e){}
+    desenharRota();menus();
+    if(plano)mapa.fitBounds(plano.trecho.concat([plano.de,plano.para]),{paddingTopLeft:[30,140],paddingBottomRight:[70,220]});
+    if(alvo&&ponto)desenhar();else previsao()}catch(e){}
 }
 $('f').onsubmit=e=>{e.preventDefault();const n=$('l').value.trim().toUpperCase();if(n)buscar(n)};
 $('fav').onclick=()=>{if(!linha)return;favs=favs.includes(linha)?favs.filter(n=>n!==linha):[...favs,linha];
@@ -588,18 +621,24 @@ $('renomear').onclick=()=>{
   const x=salvo(),nome=prompt('Novo nome:',x.apelido);
   if(nome&&nome.trim()){x.apelido=nome.trim();gravar()}
 };
+const simbolo=texto=>L.divIcon({className:'',iconSize:[24,24],html:`<div class="voce"><b>${texto}</b></div>`});
+function acompanhar(){
+  if(seguir!==false||!navigator.geolocation||!isSecureContext)return;
+  seguir=navigator.geolocation.watchPosition(p=>{
+    eu=[p.coords.latitude,p.coords.longitude];
+    if(!marcaEu)marcaEu=L.marker(eu,{icon:simbolo('Você'),zIndexOffset:1000,interactive:false}).addTo(mapa);
+    marcaEu.setLatLng(eu);
+    if(marcaO&&!origem){marcaO.remove();marcaO=null}
+    if(centrar){centrar=false;mapa.setView(eu,15);if(!ponto)pontoPerto()}
+    desenhar();
+  },()=>{if(centrar)$('s').textContent='Não consegui obter sua localização.';centrar=false;navigator.geolocation.clearWatch(seguir);seguir=false},{enableHighAccuracy:true});
+}
 $('eu').onclick=()=>{
   if(eu){mapa.setView(eu,15);return}
   if(!navigator.geolocation||!isSecureContext){$('s').textContent='A localização só funciona em localhost ou HTTPS.';return}
-  if(seguir!==false)return;
-  seguir=navigator.geolocation.watchPosition(p=>{
-    const primeira=!eu;eu=[p.coords.latitude,p.coords.longitude];
-    if(!marcaEu)marcaEu=L.circleMarker(eu,{radius:8,color:'#fff',fillColor:'#2a7fff',fillOpacity:1}).addTo(mapa);
-    marcaEu.setLatLng(eu);
-    if(primeira){mapa.setView(eu,15);if(!ponto)pontoPerto()}
-    desenhar();
-  },()=>{$('s').textContent='Não consegui obter sua localização.';navigator.geolocation.clearWatch(seguir);seguir=false},{enableHighAccuracy:true});
+  centrar=true;acompanhar();
 };
+if(navigator.permissions)navigator.permissions.query({name:'geolocation'}).then(r=>{if(r.state==='granted')acompanhar()}).catch(()=>{});
 $('mp').onclick=()=>{$('estilos').hidden=!$('estilos').hidden};
 usar(estilo);menus();setInterval(atualizar,20000);
 </script></body></html>"""
