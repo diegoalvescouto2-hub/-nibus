@@ -1,4 +1,4 @@
-"""Onde está meu ônibus: linhas municipais do Rio.
+"""Onde está meu ônibus: linhas municipais e BRT do Rio.
 Instalar:  pip install requests gtfs-realtime-bindings
 Rodar:     python onibus_rio.py   e abrir http://localhost:8000
 Dados: SMTR / Prefeitura do Rio (data.rio), CC BY 4.0
@@ -11,7 +11,7 @@ import requests
 from google.transit import gtfs_realtime_pb2
 
 BASE = "https://dados.mobilidade.rio/gtfs"
-FEED = BASE + "/realtime/onibus/vehicle-positions"
+FEEDS = [BASE + f"/realtime/{tipo}/vehicle-positions" for tipo in ("onibus", "brt")]
 ESTATICO = BASE + "/schedule"
 
 rotas, viagens = {}, {}  # route_id -> linha; trip_id -> (route_id, sentido)
@@ -112,19 +112,30 @@ def posicoes():
     with trava:  # no máximo uma consulta à Prefeitura a cada 20 s
         if time.time() - cache["t"] < 20:
             return cache["onibus"]
-        r = requests.get(FEED, timeout=20)
-        r.raise_for_status()
-        feed = gtfs_realtime_pb2.FeedMessage()
-        feed.ParseFromString(r.content)
+        entidades, erros = [], []
+        for url in FEEDS:  # se um dos feeds falhar, mostra o outro
+            try:
+                r = requests.get(url, timeout=20)
+                r.raise_for_status()
+                feed = gtfs_realtime_pb2.FeedMessage()
+                feed.ParseFromString(r.content)
+                entidades.extend(feed.entity)
+            except Exception as e:
+                print("Erro no feed", url, e)
+                erros.append(e)
+        if len(erros) == len(FEEDS):
+            raise erros[0]
         lista = []
-        for e in feed.entity:
+        for e in entidades:
             if not e.HasField("vehicle"):
                 continue
             v = e.vehicle
             rid_viagem, sentido = viagens.get(v.trip.trip_id, ("", None))
             if v.trip.HasField("direction_id"):
                 sentido = str(v.trip.direction_id)
-            rid = v.trip.route_id or rid_viagem
+            rid = v.trip.route_id
+            if rid not in rotas:  # id ausente ou desconhecido: usa o da viagem
+                rid = rid_viagem or rid
             o = {"linha": rotas.get(rid, rid).upper(), "carro": v.vehicle.label or v.vehicle.id,
                  "lat": v.position.latitude, "lon": v.position.longitude,
                  "vel": round(v.position.speed), "hora": v.timestamp, "sentido": sentido,
