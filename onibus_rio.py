@@ -293,6 +293,9 @@ def como_chegar(origem, destino, raio=700, fora=()):
     return opcoes
 
 
+FOLGA_A_PE, FOLGA_ONIBUS = 200, 1500  # metros a mais aceitos para trocar mais tarde
+
+
 def com_baldeacao(origem, destino, raio=700, troca=300, fora=()):
     """Uma troca: desce da 1ª linha e anda até `troca` metros para pegar a 2ª."""
     def por_linha(lugar):
@@ -318,7 +321,7 @@ def com_baldeacao(origem, destino, raio=700, troca=300, fora=()):
             if depois:
                 f = min(depois, key=lambda f: f[0] + .1 * (f[1] - p["m"]))
                 grade.setdefault(celula(p), []).append((linha, sentido, p, f))
-    melhores = {}  # (linha1, linha2) -> (custo, ...)
+    trocas = {}  # (linha1, linha2) -> todos os lugares possíveis para trocar
     for (l1, s1), inicios in ida.items():
         if l1 in diretas:
             continue
@@ -337,8 +340,17 @@ def com_baldeacao(origem, destino, raio=700, troca=300, fora=()):
                         if pe > troca:
                             continue
                         custo = a[0] + pe + f[0] + .1 * (x["m"] - a[1] + f[1] - y["m"])
-                        if (l1, l2) not in melhores or custo < melhores[l1, l2][0]:
-                            melhores[l1, l2] = (custo, s1, s2, a, x, y, f, pe)
+                        andando = a[0] + pe + f[0]
+                        rodando = x["m"] - a[1] + f[1] - y["m"]
+                        trocas.setdefault((l1, l2), []).append(
+                            ((custo, s1, s2, a, x, y, f, pe), andando, rodando))
+    # fica no 1º ônibus o máximo possível, sem andar nem rodar muito a mais por isso
+    melhores = {}
+    for par, lista in trocas.items():
+        custo, andando, rodando = min((c[0][0], c[1], c[2]) for c in lista)
+        boas = [c for c in lista if c[1] <= andando + FOLGA_A_PE and c[2] <= rodando + FOLGA_ONIBUS]
+        escolha = max(boas, key=lambda c: (c[0][4]["m"] - c[0][3][1], -c[0][0]))[0]
+        melhores[par] = (custo,) + escolha[1:]  # a ordem das opções segue o menor custo
     def ponto(p):
         return {k: p[k] for k in ("nome", "lat", "lon")}
     opcoes = []
