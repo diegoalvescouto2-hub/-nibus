@@ -890,7 +890,23 @@ function gravar(){try{localStorage.setItem('pontos',JSON.stringify(pts))}catch(e
 let dests=[],nomeDestino='';try{dests=JSON.parse(localStorage.getItem('destinos'))||[]}catch(e){}
 const destSalvo=()=>destino&&dests.find(x=>x.lat===destino[0]&&x.lon===destino[1]);
 function irPara(x){destino=[x.lat,x.lon];nomeDestino=x.apelido;marcaD=marcaD||L.marker(destino).addTo(mapa);marcaD.setLatLng(destino);calcular()}
+const camadaPts=L.layerGroup().addTo(mapa);
+// marca no mapa os pontos salvos; o mesmo lugar salvo para várias linhas vira um só alfinete
+function marcarFavoritos(){
+  camadaPts.clearLayers();
+  const lugares=new Map();
+  for(const x of pts){const k=x.lat+','+x.lon;if(!lugares.has(k))lugares.set(k,[]);lugares.get(k).push(x)}
+  for(const lista of lugares.values()){
+    const caixa=document.createElement('div');caixa.className='cep';
+    for(const x of lista)botao(caixa,`${x.apelido} · ${x.linha}`,false,()=>{mapa.closePopup();buscar(x.linha,x)});
+    const nome=document.createElement('span');nome.textContent=lista.map(x=>x.apelido).join(' / ');
+    L.marker([lista[0].lat,lista[0].lon],{zIndexOffset:500,
+      icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[6,26],html:'<div style="font-size:24px;line-height:28px">📌</div>'})})
+      .bindTooltip(nome).bindPopup(caixa).addTo(camadaPts);
+  }
+}
 function menus(){
+  marcarFavoritos();
   for(const id of ['dfav','dsalvos']){$(id).replaceChildren();dests.forEach(x=>botao($(id),'⭐ '+x.apelido,x===destSalvo(),()=>irPara(x)))}
   $('favd').hidden=!destino;$('favd').textContent=destSalvo()?'★ Remover destino dos favoritos':'☆ Salvar destino nos favoritos';
   $('pts').replaceChildren();
