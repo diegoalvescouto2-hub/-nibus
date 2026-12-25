@@ -904,12 +904,14 @@ function previsao(){
   const t=onibus.filter(o=>o.sentido===sentido&&o.m!==null&&o.m<ponto.m&&Date.now()/1000-o.hora<300).map(o=>{
     const v=Math.min(10,Math.max(2.2,o.media||4.7));
     return {carro:o.carro,min:Math.max(0,Math.round(((ponto.m-o.m)/v-(Date.now()/1000-o.hora))/60))}}).sort((a,b)=>a.min-b.min).slice(0,3);
-  const caixa=$('prev'),cria=(tag,texto)=>{const e=document.createElement(tag);e.textContent=texto;return e};
+  const caixa=document.createElement('div'),cria=(tag,texto)=>{const e=document.createElement(tag);e.textContent=texto;return e};
   caixa.replaceChildren(cria('div',marcado?marcado.apelido:ponto.nome));
-  if(!t.length){caixa.append(cria('small','Sem previsão agora.'));return}
+  const mostrar=()=>{if($('prev').innerHTML!==caixa.innerHTML)$('prev').replaceChildren(...caixa.childNodes)};
+  if(!t.length){caixa.append(cria('small','Sem previsão agora.'));mostrar();return}
   const cartoes=cria('div','');cartoes.className='chegadas';
   for(const x of t){const c=cria('div','');c.append(cria('b',x.min<1?'Já':'~'+x.min),cria('small',(x.min<1?'chegando':'min')+' · '+x.carro));cartoes.append(c)}
   caixa.append(cartoes);
+  mostrar();
 }
 let situ={chave:''};
 const chaveSitu=()=>`linha=${encodeURIComponent(linha)}&sentido=${sentido||''}&m=${ponto?ponto.m:''}`;
@@ -932,25 +934,37 @@ function textoSitu(){
   }
   return t;
 }
+const marcas=new Map();  // carro -> marcador, reaproveitado para não piscar
 function desenhar(){
-  grupo.clearLayers();
   const d=onibus.filter(o=>!sentido||o.sentido===sentido);
   const perto=eu&&d.length?d.reduce((a,b)=>mapa.distance(eu,[b.lat,b.lon])<mapa.distance(eu,[a.lat,a.lon])?b:a):null;
+  const carros=new Set(d.map(o=>o.carro));
+  for(const [carro,x] of marcas)if(!carros.has(carro)){grupo.removeLayer(x.m);marcas.delete(carro)}
   for(const o of d){
     const min=Math.max(0,Math.round((Date.now()/1000-o.hora)/60));
     const seta=o.rumo===null?'':`<i style="transform:rotate(${Math.round(o.rumo)}deg)">▲</i>`;
     const num=linha.replace(/[^A-Z0-9]/g,'').slice(0,5);
-    const icon=L.divIcon({className:'',iconSize:[44,26],html:`<div class="bus ${o===perto?'perto':''}">${num}${seta}</div>`});
-    const texto=document.createElement('div');
-    texto.textContent=`Carro ${o.carro}, ${o.vel} km/h, há ${min} min`;
-    L.marker([o.lat,o.lon],{icon,opacity:min>5?.4:1}).bindPopup(texto,{autoPan:false}).addTo(grupo);
+    const html=`<div class="bus ${o===perto?'perto':''}">${num}${seta}</div>`;
+    const icone=()=>L.divIcon({className:'',iconSize:[44,26],html});
+    const texto=`Carro ${o.carro}, ${o.vel} km/h, há ${min} min`,opacity=min>5?.4:1;
+    let x=marcas.get(o.carro);
+    if(!x||!grupo.hasLayer(x.m)){
+      x={m:L.marker([o.lat,o.lon],{icon:icone(),opacity}),html,texto};
+      const caixa=document.createElement('div');caixa.textContent=texto;
+      x.m.bindPopup(caixa,{autoPan:false}).addTo(grupo);marcas.set(o.carro,x);
+      continue;
+    }
+    x.m.setLatLng([o.lat,o.lon]);x.m.setOpacity(opacity);
+    if(x.html!==html){x.m.setIcon(icone());x.html=html}
+    if(x.texto!==texto){const caixa=document.createElement('div');caixa.textContent=texto;x.m.setPopupContent(caixa);x.texto=texto}
   }
   if(linha){
     let t=d.length?`${d.length} ônibus da linha ${linha}`:`Nenhum ônibus da linha ${linha} nesta seleção agora.`;
     if(perto){const m=mapa.distance(eu,[perto.lat,perto.lon]);t+=`. Mais perto (em linha reta): ${m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km'}`}
     const sem=onibus.filter(o=>o.sentido===null).length;
     if(sentido&&sem)t+=`. ${sem} ainda sem sentido identificado (veja em Todos)`;
-    $('s').textContent=t+textoSitu();
+    t+=textoSitu();
+    if($('s').textContent!==t)$('s').textContent=t;
   }
   previsao();
   if(enquadrar&&d.length){mapa.fitBounds(d.map(o=>[o.lat,o.lon]).concat(eu?[eu]:[]),{paddingTopLeft:[30,140],paddingBottomRight:[70,220],maxZoom:15});enquadrar=false}
