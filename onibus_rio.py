@@ -3,7 +3,7 @@ Instalar:  pip install requests gtfs-realtime-bindings
 Rodar:     python onibus_rio.py   e abrir http://localhost:8000
 Dados: SMTR / Prefeitura do Rio (data.rio), CC BY 4.0
 """
-import csv, io, json, math, os, struct, threading, time, zipfile, zlib
+import csv, io, json, math, os, struct, threading, time, unicodedata, zipfile, zlib
 from collections import Counter, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -358,21 +358,64 @@ def com_baldeacao(origem, destino, raio=700, troca=300, fora=()):
     return opcoes
 
 
+def nominatim(q):
+    time.sleep(max(0, 1 - (time.time() - ultima_local[0])))  # no máximo 1 pedido por segundo
+    ultima_local[0] = time.time()
+    r = requests.get("https://nominatim.openstreetmap.org/search", timeout=8,
+        headers={"User-Agent": "onibus-rio/1.0 (app pessoal)", "Accept-Language": "pt-BR"},
+        params={"q": q, "format": "jsonv2", "limit": 5, "bounded": 1,
+                "viewbox": "-43.80,-22.74,-43.09,-23.09"})
+    r.raise_for_status()
+    return [{"nome": x["display_name"], "lat": float(x["lat"]), "lon": float(x["lon"])} for x in r.json()]
+
+
+def photon(q):
+    """Outro buscador do OpenStreetMap, que tolera nomes incompletos."""
+    r = requests.get("https://photon.komoot.io/api/", timeout=8,
+        headers={"User-Agent": "onibus-rio/1.0 (app pessoal)"},
+        params={"q": q, "limit": 5, "bbox": "-43.80,-23.09,-43.09,-22.74"})
+    r.raise_for_status()
+    achados = []
+    for f in r.json()["features"]:
+        x, (lon, lat) = f["properties"], f["geometry"]["coordinates"]
+        partes = [x.get(k) for k in ("name", "street", "housenumber", "district", "city")]
+        achados.append({"nome": ", ".join(dict.fromkeys(v for v in partes if v)), "lat": lat, "lon": lon})
+    return achados
+
+
+def pontos_com_nome(q):
+    """Último recurso, sem internet: pontos cujo nome tem todas as palavras buscadas."""
+    def simples(t):
+        return "".join(c for c in unicodedata.normalize("NFD", t.lower()) if not unicodedata.combining(c))
+    palavras = simples(q).replace(",", " ").split()
+    achados = {}
+    for p in list(pontos_idx.values()):
+        if palavras and all(w in simples(p["nome"]) for w in palavras):
+            achados.setdefault(p["nome"], {"nome": "Ponto: " + p["nome"], "lat": p["lat"], "lon": p["lon"]})
+    return list(achados.values())[:5]
+
+
 def procurar_local(q):
-    """Endereço -> coordenadas, pelo Nominatim (OpenStreetMap): no máximo 1 pedido por segundo."""
+    """Endereço -> coordenadas. Tenta um buscador, depois outro, depois os nomes dos pontos."""
     q = q.strip()[:120]
     with trava_local:
-        if q.lower() not in locais:
-            time.sleep(max(0, 1 - (time.time() - ultima_local[0])))
-            ultima_local[0] = time.time()
-            r = requests.get("https://nominatim.openstreetmap.org/search", timeout=15,
-                headers={"User-Agent": "onibus-rio/1.0 (app pessoal)", "Accept-Language": "pt-BR"},
-                params={"q": q, "format": "jsonv2", "limit": 5, "bounded": 1,
-                        "viewbox": "-43.80,-22.74,-43.09,-23.09"})
-            r.raise_for_status()
-            locais[q.lower()] = [{"nome": x["display_name"], "lat": float(x["lat"]),
-                                  "lon": float(x["lon"])} for x in r.json()]
-        return locais[q.lower()]
+        if q.lower() in locais:
+            return locais[q.lower()]
+        erro = None
+        for buscador in (nominatim, photon):
+            try:
+                achados = buscador(q)
+            except Exception as e:
+                print(f"Busca de endereço ({buscador.__name__}) falhou:", e)
+                erro = e
+                continue
+            if achados:
+                locais[q.lower()] = achados
+                return achados
+        achados = pontos_com_nome(q)
+        if not achados and erro:
+            raise RuntimeError(erro)
+        return achados
 
 
 def icone(n):
