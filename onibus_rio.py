@@ -324,7 +324,7 @@ html,body{height:100%;margin:0;overflow:hidden;font:15px system-ui,sans-serif;co
 .leaflet-bottom{bottom:var(--folha)}
 button{font:600 14px system-ui;border:0;background:transparent;color:var(--texto);cursor:pointer;touch-action:manipulation}
 button:active{transform:scale(.96)}
-svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
 #topo,#folha,#fabs{position:fixed;z-index:1000}
 #topo{top:calc(10px + env(safe-area-inset-top,0px));left:12px;right:12px;max-width:480px;margin:auto}
 form{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 14px;background:var(--cartao);border-radius:99px;box-shadow:0 6px 24px #0003}
