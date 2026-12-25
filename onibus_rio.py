@@ -24,6 +24,15 @@ cache = {"t": 0, "onibus": []}
 # chave gratuita opcional do mapa: carto.com/basemaps/apikey
 CHAVE = "".join(c for c in os.environ.get("CARTO_KEY", "") if c.isalnum() or c in "-_.")
 trava = threading.Lock()
+# trânsito medido pelos próprios ônibus
+JANELA = 600             # segundos: só vale o que foi medido nos últimos 10 min
+transito = {}            # (quadrado, direção) -> deque de (hora, carro, km/h, de, para)
+ruas, finais = {}, {}    # linha -> quadradinhos do trajeto / pontas do trajeto
+linhas_brt = set()
+# estimativa de tempo (m/s): ônibus sem medição, BRT e caminhada
+V_ONIBUS, V_BRT, V_PE = 4.7, 7.0, 1.2
+ESPERA_SEM_GPS = 15      # minutos, quando não há previsão do 1º ônibus
+ESPERA_TROCA = 10        # minutos de espera presumidos na baldeação
 
 
 def metros(a, b):
@@ -46,6 +55,121 @@ def projetar(s, p, inicio=0, janela=1e9):
         if d < melhor[1]:
             melhor = (ac[i] + u * (ac[i+1] - ac[i]), d, i)
     return melhor
+
+
+def quadrado(lat, lon, lado=.0045):  # ~500 m
+    return int(lat // lado), int(lon // lado)
+
+
+def preparar_transito():
+    """Guarda por onde cada linha passa e onde ficam os finais (para ignorar ônibus parado lá)."""
+    for linha, formas in linhas.items():
+        for s in formas.values():
+            t = s["trajeto"]
+            finais.setdefault(linha, []).extend((t[0], t[-1]))
+            celulas = ruas.setdefault(linha, set())
+            for a, b in zip(t, t[1:]):
+                n = int(metros(a, b) // 80) + 1
+                for i in range(n + 1):
+                    celulas.add(quadrado(a[0] + (b[0]-a[0])*i/n, a[1] + (b[1]-a[1])*i/n, .0015))
+
+
+def medir(linha, carro, antes, depois):
+    """Registra a velocidade entre duas posições (hora, lat, lon) do mesmo ônibus."""
+    dt = depois[0] - antes[0]
+    if not 15 <= dt <= 180:
+        return
+    a, b = antes[1:3], depois[1:3]
+    perto_de = ruas.get(linha, ())
+    if any(quadrado(*p, .0015) not in perto_de for p in (a, b)):
+        return  # fora do trajeto: garagem, desvio ou GPS ruim
+    if any(metros(p, f) < 300 for p in (a, b) for f in finais.get(linha, ())):
+        return  # no ponto final, parado não quer dizer trânsito
+    d = metros(a, b)
+    kmh = d / dt * 3.6
+    if d < 25 or kmh > 90:  # parado não tem direção; acima de 90 é salto do GPS
+        return
+    rumo = math.degrees(math.atan2((b[1]-a[1]) * math.cos(math.radians(a[0])), b[0]-a[0])) % 360
+    chave = quadrado((a[0]+b[0]) / 2, (a[1]+b[1]) / 2), int((rumo + 45) // 90) % 4
+    transito.setdefault(chave, deque(maxlen=40)).append((depois[0], carro, kmh, a, b))
+
+
+def ver_transito():
+    agora, saida = time.time(), []
+    with trava:
+        for chave, fila in list(transito.items()):
+            v = [x for x in fila if agora - x[0] <= JANELA]
+            if not v:
+                del transito[chave]
+                continue
+            if len({x[1] for x in v}) < 2 or len(v) < 3:
+                continue  # um ônibus só não representa a rua
+            kmh = sorted(x[2] for x in v)[len(v) // 2]  # mediana
+            media = lambda i: [round(sum(x[i][k] for x in v) / len(v), 5) for k in (0, 1)]
+            saida.append({"de": media(3), "para": media(4), "kmh": round(kmh),
+                          "nivel": "lento" if kmh < 10 else "moderado" if kmh < 18 else "livre"})
+    return saida
+
+
+def velocidades():
+    """(quadrado, direção) -> m/s medidos agora."""
+    agora, saida = time.time(), {}
+    with trava:
+        for chave, fila in transito.items():
+            v = [x for x in fila if agora - x[0] <= JANELA]
+            if len(v) >= 3 and len({x[1] for x in v}) >= 2:
+                saida[chave] = max(1.5, sorted(x[2] for x in v)[len(v) // 2] / 3.6)
+    return saida
+
+
+def tempo_onibus(linha, pontos, vel):
+    """(segundos no ônibus, metros com trânsito medido, metros totais)."""
+    seg = medido = total = 0
+    for a, b in zip(pontos, pontos[1:]):
+        d = metros(a, b)
+        total += d
+        if linha in linhas_brt:
+            seg += d / V_BRT
+            continue
+        rumo = math.degrees(math.atan2((b[1]-a[1]) * math.cos(math.radians(a[0])), b[0]-a[0])) % 360
+        quadrante, n = int((rumo + 45) // 90) % 4, int(d // 200) + 1
+        for i in range(n):  # trechos longos cruzam mais de um quadrado
+            f = (i + .5) / n
+            v = vel.get((quadrado(a[0] + (b[0]-a[0])*f, a[1] + (b[1]-a[1])*f), quadrante))
+            seg += d / n / (v or V_ONIBUS)
+            medido += d / n if v else 0
+    return seg, medido, total
+
+
+def ordenar_por_tempo(opcoes):
+    """Estima a duração de porta a porta e põe a mais rápida primeiro."""
+    vel = velocidades()
+    for o in opcoes:
+        a_pe = o["ate"] / V_PE / 60
+        # só serve o ônibus que passa depois de você chegar ao ponto
+        o["min"] = [m for m in o["min"] if m >= math.floor(a_pe)]
+        embarque = max(a_pe, o["min"][0]) if o["min"] else a_pe + ESPERA_SEM_GPS
+        seg, medido, total = tempo_onibus(o["linha"], o["trecho"], vel)
+        resto = o["depois"] / V_PE / 60
+        b = o.get("troca")
+        if b:
+            s2, m2, t2 = tempo_onibus(b["linha"], b["trecho"], vel)
+            seg, medido, total = seg + s2, medido + m2, total + t2
+            resto += b["ape"] / V_PE / 60 + ESPERA_TROCA
+        o["total"] = round(embarque + seg / 60 + resto)
+        o["medido"] = round(100 * medido / total) if total else 0
+        o["sem_previsao"] = not o["min"]
+    return sorted(opcoes, key=lambda o: o["total"])
+
+
+def coletar():
+    """Consulta o GPS mesmo sem ninguém com o app aberto, para ter o que medir."""
+    while True:
+        try:
+            posicoes()
+        except Exception as e:
+            print("Erro na coleta:", e)
+        time.sleep(30)
 
 
 def carregar_linhas():
@@ -114,6 +238,7 @@ def carregar_linhas():
             s["nome"] = v.get("trip_headsign") or fim or ("Ida" if sentido == "0" else "Volta")
             linhas.setdefault(linha, {})[sentido] = s
         indexar()
+        preparar_transito()
         print(f"Trajetos de {len(linhas)} linhas prontos.")
     except Exception as e:
         print("Aviso: não consegui montar os trajetos:", e)
@@ -130,14 +255,14 @@ def posicoes():
                 r.raise_for_status()
                 feed = gtfs_realtime_pb2.FeedMessage()
                 feed.ParseFromString(r.content)
-                entidades.extend(feed.entity)
+                entidades.extend((e, "/brt/" in url) for e in feed.entity)
             except Exception as e:
                 print("Erro no feed", url, e)
                 erros.append(e)
         if len(erros) == len(FEEDS):
             raise erros[0]
         lista = []
-        for e in entidades:
+        for e, brt in entidades:
             if not e.HasField("vehicle"):
                 continue
             v = e.vehicle
@@ -151,11 +276,15 @@ def posicoes():
                  "lat": v.position.latitude, "lon": v.position.longitude,
                  "vel": round(v.position.speed), "hora": v.timestamp, "sentido": sentido,
                  "rumo": v.position.bearing if v.position.HasField("bearing") else None}
+            if brt:
+                linhas_brt.add(o["linha"])
             h = historico.setdefault(o["carro"], deque(maxlen=16))
             if h and (h[-1][3] != o["linha"] or o["hora"] - h[-1][0] > 600):
                 h.clear()
                 sentidos.pop(o["carro"], None)
             if not h or o["hora"] > h[-1][0]:
+                if h and not brt:
+                    medir(o["linha"], o["carro"], h[-1][:3], (o["hora"], o["lat"], o["lon"]))
                 h.append((o["hora"], o["lat"], o["lon"], o["linha"]))
             lista.append(o)
         cache.update(t=time.time(), onibus=lista)
@@ -285,12 +414,12 @@ def como_chegar(origem, destino, raio=700, fora=()):
             "desce_em": [b[2]["lat"], b[2]["lon"]], "trecho": trecho(linhas[linha][sentido], a[1], b[1]),
             "ate": round(a[0]), "depois": round(b[0]), "viagem": round(b[1] - a[1]), "_m": a[1]})
     opcoes.sort(key=lambda o: o["ate"] + o["depois"] + .1 * o["viagem"])
-    opcoes = opcoes[:8]
+    opcoes = opcoes[:20]
     t = chegadas([(o["linha"], o["sentido"], o["_m"]) for o in opcoes]) if opcoes else {}
     for o in opcoes:
         m = o.pop("_m")
         o["min"] = t[o["linha"], o["sentido"], m] if t else []
-    return opcoes
+    return ordenar_por_tempo(opcoes)[:8]
 
 
 FOLGA_A_PE, FOLGA_ONIBUS = 200, 1500  # metros a mais aceitos para trocar mais tarde
@@ -354,7 +483,7 @@ def com_baldeacao(origem, destino, raio=700, troca=300, fora=()):
     def ponto(p):
         return {k: p[k] for k in ("nome", "lat", "lon")}
     opcoes = []
-    for (l1, l2), (_, s1, s2, a, x, y, f, pe) in sorted(melhores.items(), key=lambda i: i[1][0])[:5]:
+    for (l1, l2), (_, s1, s2, a, x, y, f, pe) in sorted(melhores.items(), key=lambda i: i[1][0])[:12]:
         opcoes.append({"linha": l1, "sentido": s1, "destino": linhas[l1][s1]["nome"],
             "sobe": ponto(a[2]), "desce": x["nome"], "desce_em": [x["lat"], x["lon"]],
             "trecho": trecho(linhas[l1][s1], a[1], x["m"]), "ate": round(a[0]),
@@ -367,7 +496,7 @@ def com_baldeacao(origem, destino, raio=700, troca=300, fora=()):
     for o in opcoes:
         m = o.pop("_m")
         o["min"] = t[o["linha"], o["sentido"], m] if t else []
-    return opcoes
+    return ordenar_por_tempo(opcoes)[:5]
 
 
 def nominatim(q):
@@ -516,13 +645,15 @@ h1{font-size:28px;margin:0 0 16px}h2{font-size:13px;text-transform:uppercase;col
 .bus{position:relative;box-sizing:border-box;width:44px;height:26px;border-radius:9px;background:#ffc400;color:#14213d;border:2px solid #fff;box-shadow:0 2px 8px #0006;text-align:center;font:800 12px/22px system-ui}
 .bus i{position:absolute;left:14px;top:-13px;width:12px;height:48px;font:11px/11px system-ui;color:#14213d;text-shadow:0 0 3px #fff;font-style:normal}
 .perto{background:#2a7fff;color:#fff}
+#lenda{margin-top:8px;width:fit-content;background:var(--cartao);border-radius:14px;padding:6px 12px;font-size:12px;box-shadow:0 4px 16px #0002}
+#fabs #tr{font-size:22px}#fabs #tr.on{background:#14213d;box-shadow:inset 0 -3px #ffc400}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--cartao);color:var(--texto)}
 </style></head><body>
 <div id="mapa"></div>
 <div id="topo"><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
 <button type="button" id="x" aria-label="Limpar busca" hidden>✕</button><button type="button" id="fav" aria-label="Favoritar linha">☆</button><button type="submit" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></svg></button></form>
-<nav id="dirs"></nav><nav id="estilos" hidden></nav></div>
-<div id="fabs"><button type="button" id="mp" aria-label="Estilo do mapa"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg></button>
+<nav id="dirs"></nav><nav id="estilos" hidden></nav><p id="lenda" role="status" hidden></p></div>
+<div id="fabs"><button type="button" id="tr" aria-label="Mostrar trânsito" aria-pressed="false">🚦</button><button type="button" id="mp" aria-label="Estilo do mapa"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg></button>
 <button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
 <div id="folha"><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">✏️ Renomear</button><button type="button" id="todas">🚏 Todas as linhas</button></div></div>
 <section id="tela" hidden><h1 id="titulo"></h1>
@@ -730,12 +861,13 @@ async function calcular(baldear){
   try{const u=`/ir?lat=${p[0]}&lon=${p[1]}&dlat=${destino[0]}&dlon=${destino[1]}`+filtro();
     let d=await pedir(u+(baldear?'&bald=1':''));if(v!==vez)return;
     if(!d.length&&!baldear){baldear=true;d=await pedir(u+'&bald=1');if(v!==vez)return}
-    $('aviso').textContent=!d.length?'Nenhuma opção, nem com uma baldeação, com pontos a até 700 m da saída e do destino.':baldear?'Com 1 baldeação. Previsão só do 1º ônibus. Caminhadas em linha reta.':'Sem baldeação. Caminhadas em linha reta.';
+    $('aviso').textContent=!d.length?'Nenhuma opção, nem com uma baldeação, com pontos a até 700 m da saída e do destino.':baldear?'Mais rápida primeiro (estimativa), com 1 baldeação e 10 min de espera na troca. Caminhadas em linha reta.':'Mais rápida primeiro (estimativa), sem baldeação. Caminhadas em linha reta.';
     d.forEach(o=>{const b=o.troca;
-      item(b?`${o.linha} + ${b.linha} → ${b.destino}`:`${o.linha} → ${o.destino}`,
+      item(`~${o.total} min · `+(b?`${o.linha} + ${b.linha} → ${b.destino}`:`${o.linha} → ${o.destino}`),
         `Suba em ${o.sobe.nome} (${dist(o.ate)} a pé). Desça em ${o.desce}`+
         (b?`. Ande ${dist(b.ape)} até ${b.sobe.nome} e pegue a ${b.linha}. Desça em ${b.desce}`:'')+
-        ` (${dist(o.depois)} até o destino). ${dist(o.viagem+(b?b.viagem:0))} de ônibus. Próximo ${o.linha}: ${tempo(o.min)}.`,
+        ` (${dist(o.depois)} até o destino). ${dist(o.viagem+(b?b.viagem:0))} de ônibus. Próximo ${o.linha}: ${tempo(o.min)}. Trânsito medido em ${o.medido}% do trajeto.`+
+        (o.sem_previsao?` Espera presumida de 15 min.`:''),
         ()=>{
           if(marcaD){marcaD.remove();marcaD=null}
           buscar(o.linha,{sentido:o.sentido,lat:o.sobe.lat,lon:o.sobe.lon,plano:{...o,de:p,para:destino}})})});
@@ -812,6 +944,29 @@ $('eu').onclick=()=>{
 };
 if(navigator.permissions)navigator.permissions.query({name:'geolocation'}).then(r=>{if(r.state==='granted')acompanhar()}).catch(()=>{});
 $('mp').onclick=()=>{$('estilos').hidden=!$('estilos').hidden};
+const camadaTr=L.layerGroup();
+const cores={lento:'#d7263d',moderado:'#f29e1f',livre:'#2e9e5b'};
+async function verTransito(){
+  if(!mapa.hasLayer(camadaTr))return;
+  try{const d=await pedir('/transito');if(!mapa.hasLayer(camadaTr))return;
+    camadaTr.clearLayers();
+    for(const t of d){
+      // desloca para a direita do sentido, para ida e volta não se cobrirem
+      const k=Math.cos(t.de[0]*Math.PI/180),dx=(t.para[1]-t.de[1])*k,dy=t.para[0]-t.de[0],n=Math.hypot(dx,dy)||1;
+      const desvio=p=>[p[0]-dx/n*.0002,p[1]+dy/n*.0002/k];
+      L.polyline([desvio(t.de),desvio(t.para)],{color:cores[t.nivel],weight:6,opacity:.85})
+        .bindTooltip(`Ônibus a ~${t.kmh} km/h`).addTo(camadaTr);
+    }
+    $('lenda').textContent=d.length?'Ritmo dos ônibus: 🔴 lento 🟠 moderado 🟢 livre':'Juntando dados do trânsito. Aguarde alguns minutos.';
+  }catch(e){$('lenda').textContent='Não consegui buscar o trânsito.'}
+}
+$('tr').onclick=()=>{
+  const ligar=!mapa.hasLayer(camadaTr);
+  if(ligar)camadaTr.addTo(mapa);else camadaTr.remove();
+  $('tr').className=ligar?'on':'';$('tr').setAttribute('aria-pressed',ligar);$('lenda').hidden=!ligar;
+  if(ligar){$('lenda').textContent='Carregando trânsito…';verTransito()}
+};
+setInterval(verTransito,30000);
 usar(estilo);menus();setInterval(atualizar,20000);
 </script></body></html>"""
 
@@ -834,6 +989,8 @@ class App(BaseHTTPRequestHandler):
             return self.responder(200, "application/manifest+json", json.dumps(MANIFESTO))
         if url.path in ("/icone-192.png", "/icone-512.png"):
             return self.responder(200, "image/png", icone(int(url.path[7:10])))
+        if url.path == "/transito":
+            return self.responder(200, "application/json", json.dumps(ver_transito()))
         if url.path == "/trajeto":
             dados = {k: {c: s[c] for c in ("nome", "trajeto", "paradas")}
                      for k, s in sorted(linhas.get(linha, {}).items())}
@@ -872,5 +1029,6 @@ class App(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     carregar_linhas()
+    threading.Thread(target=coletar, daemon=True).start()
     print("Abra http://localhost:8000")
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", 8000))), App).serve_forever()
