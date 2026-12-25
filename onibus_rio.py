@@ -17,6 +17,8 @@ ESTATICO = BASE + "/schedule"
 rotas, viagens = {}, {}  # route_id -> linha; trip_id -> (route_id, sentido)
 linhas = {}              # linha -> {sentido: {nome, trajeto, acum, paradas}}
 historico, sentidos = {}, {}
+pontos_idx = {}          # stop_id -> {nome, lat, lon, linhas: [(linha, sentido, metros)]}
+locais, trava_local, ultima_local = {}, threading.Lock(), [0]
 cache = {"t": 0, "onibus": []}
 # chave gratuita opcional do mapa: carto.com/basemaps/apikey
 CHAVE = "".join(c for c in os.environ.get("CARTO_KEY", "") if c.isalnum() or c in "-_.")
@@ -96,10 +98,11 @@ def carregar_linhas():
                 if d > 100:
                     m, d, j = projetar(s, (lat, lon), i)
                 i = j
-                s["paradas"].append({"nome": nome, "lat": lat, "lon": lon, "m": round(m)})
+                s["paradas"].append({"id": pid, "nome": nome, "lat": lat, "lon": lon, "m": round(m)})
             fim = s["paradas"][-1]["nome"] if s["paradas"] else ""
             s["nome"] = v.get("trip_headsign") or fim or ("Ida" if sentido == "0" else "Volta")
             linhas.setdefault(linha, {})[sentido] = s
+        indexar()
         print(f"Trajetos de {len(linhas)} linhas prontos.")
     except Exception as e:
         print("Aviso: não consegui montar os trajetos:", e)
@@ -170,6 +173,105 @@ def detalhar(o):
     return o
 
 
+def indexar():
+    pontos_idx.clear()
+    for linha, formas in linhas.items():
+        for sentido, s in formas.items():
+            for p in s["paradas"]:
+                x = pontos_idx.setdefault(p["id"], {"id": p["id"], "nome": p["nome"],
+                    "lat": p["lat"], "lon": p["lon"], "linhas": []})
+                x["linhas"].append((linha, sentido, p["m"]))
+
+
+def proximos(raio, lugar):
+    achados = [(metros(lugar, (p["lat"], p["lon"])), p) for p in pontos_idx.values()]
+    return sorted((a for a in achados if a[0] <= raio), key=lambda a: a[0])
+
+
+def chegadas(pedidos):
+    """{(linha, sentido, metros do ponto): minutos dos próximos ônibus}; None se o GPS falhar."""
+    try:
+        todos = posicoes()
+    except Exception as e:
+        print("Erro:", e)
+        return None
+    querem = {p[0] for p in pedidos}
+    onibus = [detalhar(o) for o in todos if o["linha"] in querem and time.time() - o["hora"] < 300]
+    saida = {}
+    for linha, sentido, m in pedidos:
+        t = []
+        for o in onibus:
+            if o["linha"] == linha and o["sentido"] == sentido and o["m"] is not None and o["m"] < m:
+                v = min(10, max(2.2, o["media"] or 4.7))
+                t.append(max(0, round(((m - o["m"]) / v - (time.time() - o["hora"])) / 60)))
+        saida[linha, sentido, m] = sorted(t)[:3]
+    return saida
+
+
+def perto(lugar):
+    return [{"id": p["id"], "nome": p["nome"], "dist": round(d),
+             "linhas": sorted({l[0] for l in p["linhas"]})} for d, p in proximos(800, lugar)[:10]]
+
+
+def no_ponto(pid):
+    p = pontos_idx.get(pid)
+    if not p:
+        return None
+    pedidos = list({(l, s): (l, s, m) for l, s, m in p["linhas"]}.values())
+    t = chegadas(pedidos)
+    lista = [{"linha": l, "sentido": s, "destino": linhas[l][s]["nome"],
+              "min": t[l, s, m] if t else []} for l, s, m in pedidos]
+    lista.sort(key=lambda x: (x["min"][0] if x["min"] else 999, x["linha"]))
+    return {"id": pid, "nome": p["nome"], "lat": p["lat"], "lon": p["lon"],
+            "gps": t is not None, "linhas": lista}
+
+
+def como_chegar(origem, destino, raio=700):
+    """Linhas diretas: embarca perto da origem e desce, mais adiante, perto do destino."""
+    def por_linha(lugar):
+        r = {}
+        for d, p in proximos(raio, lugar):
+            for linha, sentido, m in p["linhas"]:
+                r.setdefault((linha, sentido), []).append((d, m, p))
+        return r
+    ida, volta = por_linha(origem), por_linha(destino)
+    opcoes = []
+    for chave in ida.keys() & volta.keys():
+        pares = [(a, b) for a in ida[chave] for b in volta[chave] if b[1] > a[1]]
+        if not pares:
+            continue
+        # pesa a caminhada e, um pouco, o trecho dentro do ônibus
+        a, b = min(pares, key=lambda x: x[0][0] + x[1][0] + .1 * (x[1][1] - x[0][1]))
+        linha, sentido = chave
+        opcoes.append({"linha": linha, "sentido": sentido, "destino": linhas[linha][sentido]["nome"],
+            "sobe": {k: a[2][k] for k in ("nome", "lat", "lon")}, "desce": b[2]["nome"],
+            "ate": round(a[0]), "depois": round(b[0]), "viagem": round(b[1] - a[1]), "_m": a[1]})
+    opcoes.sort(key=lambda o: o["ate"] + o["depois"] + .1 * o["viagem"])
+    opcoes = opcoes[:8]
+    t = chegadas([(o["linha"], o["sentido"], o["_m"]) for o in opcoes]) if opcoes else {}
+    for o in opcoes:
+        m = o.pop("_m")
+        o["min"] = t[o["linha"], o["sentido"], m] if t else []
+    return opcoes
+
+
+def procurar_local(q):
+    """Endereço -> coordenadas, pelo Nominatim (OpenStreetMap): no máximo 1 pedido por segundo."""
+    q = q.strip()[:120]
+    with trava_local:
+        if q.lower() not in locais:
+            time.sleep(max(0, 1 - (time.time() - ultima_local[0])))
+            ultima_local[0] = time.time()
+            r = requests.get("https://nominatim.openstreetmap.org/search", timeout=15,
+                headers={"User-Agent": "onibus-rio/1.0 (app pessoal)", "Accept-Language": "pt-BR"},
+                params={"q": q, "format": "jsonv2", "limit": 5, "bounded": 1,
+                        "viewbox": "-43.80,-22.74,-43.09,-23.09"})
+            r.raise_for_status()
+            locais[q.lower()] = [{"nome": x["display_name"], "lat": float(x["lat"]),
+                                  "lon": float(x["lon"])} for x in r.json()]
+        return locais[q.lower()]
+
+
 def icone(n):
     """Desenha o ícone do app (ônibus) em PNG."""
     def cor(x, y):
@@ -233,8 +335,14 @@ p{margin:0}#s{color:var(--fraco);font-size:13px}
 .chegadas b{display:block;font-size:24px}.chegadas small{font-weight:500}
 #acoes{display:flex;gap:8px;margin-top:10px}
 #acoes button{flex:1;padding:11px;border-radius:14px;background:var(--suave)}
-#tela-fav{position:fixed;inset:0 0 calc(var(--barra) + env(safe-area-inset-bottom,0px));z-index:1100;overflow:auto;background:var(--cartao);padding:calc(20px + env(safe-area-inset-top,0px)) 18px 20px}
+#tela-fav,#tela{position:fixed;inset:0 0 calc(var(--barra) + env(safe-area-inset-bottom,0px));z-index:1100;overflow:auto;background:var(--cartao);padding:calc(20px + env(safe-area-inset-top,0px)) 18px 20px}
 h1{font-size:28px;margin:0 0 16px}h2{font-size:13px;text-transform:uppercase;color:var(--fraco);margin:20px 0 0}
+#lista{display:grid;gap:8px;margin-top:12px}
+#tela button{text-align:left;padding:14px 16px;background:var(--suave);border-radius:16px;font-size:16px}
+#tela button small{display:block;font-weight:500;color:var(--fraco);margin-top:4px}
+#onde{display:flex;border-radius:16px;box-shadow:none;background:var(--suave);margin-bottom:8px}
+#tela #onde button{width:auto;padding:8px 14px;background:#ffc400;color:#14213d}
+#x{width:32px;height:40px}
 #tela-fav nav{display:grid;gap:8px;overflow:visible}
 #tela-fav nav:empty{display:block;color:var(--fraco)}
 #favs:empty::after{content:"Busque uma linha e toque na ☆."}
@@ -251,13 +359,19 @@ h1{font-size:28px;margin:0 0 16px}h2{font-size:13px;text-transform:uppercase;col
 </style></head><body>
 <div id="mapa"></div>
 <div id="topo"><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
-<button type="button" id="fav" aria-label="Favoritar linha">☆</button><button type="submit" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></svg></button></form>
+<button type="button" id="x" aria-label="Limpar busca" hidden>✕</button><button type="button" id="fav" aria-label="Favoritar linha">☆</button><button type="submit" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></svg></button></form>
 <nav id="dirs"></nav><nav id="estilos" hidden></nav></div>
 <div id="fabs"><button type="button" id="mp" aria-label="Estilo do mapa"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg></button>
 <button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
-<div id="folha"><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">✏️ Renomear</button></div></div>
+<div id="folha"><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">✏️ Renomear</button><button type="button" id="todas">🚏 Todas as linhas</button></div></div>
+<section id="tela" hidden><h1 id="titulo"></h1>
+<div id="ir" hidden><form id="onde"><input id="q" placeholder="Para onde?" aria-label="Destino" enterkeyhint="search"><button type="submit">Buscar</button></form>
+<button type="button" id="no-mapa">📍 Marcar destino no mapa</button></div>
+<p id="aviso" role="status"></p><div id="lista"></div></section>
 <section id="tela-fav" hidden><h1>Favoritos</h1><h2>Meus pontos</h2><nav id="pts"></nav><h2>Linhas</h2><nav id="favs"></nav></section>
 <div id="abas"><button type="button" id="a-mapa" class="on"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/></svg>Mapa</button>
+<button type="button" id="a-perto"><svg viewBox="0 0 24 24"><path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx="12" cy="9" r="2"/></svg>Perto</button>
+<button type="button" id="a-ir"><svg viewBox="0 0 24 24"><path d="m3 11 18-8-8 18-2-8z"/></svg>Ir</button>
 <button type="button" id="a-fav"><svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.700 6.200.9-4.500 4.400 1.100 6.200-5.600-3-5.600 3 1.100-6.200L3 9.600l6.200-.9z"/></svg>Favoritos</button></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -325,7 +439,7 @@ function pontoPerto(){
 }
 function previsao(){
   const marcado=salvo();
-  $('acoes').hidden=!ponto;$('renomear').hidden=!marcado;
+  $('acoes').hidden=!ponto;$('todas').hidden=!ponto||!ponto.id;$('renomear').hidden=!marcado;
   $('salvar').textContent=marcado?'★ Remover ponto':'☆ Salvar ponto';
   $('prev').hidden=!linha||!formas||!Object.keys(formas).length;
   if(!sentido){$('prev').textContent='Escolha o sentido para ver pontos e previsão.';return}
@@ -370,14 +484,85 @@ async function atualizar(){
   catch(e){$('s').textContent='Não consegui buscar os dados. Tento de novo em 20 s.'}
 }
 function aba(n){
-  $('tela-fav').hidden=n!=='fav';
-  $('a-mapa').className=n==='mapa'?'on':'';$('a-fav').className=n==='fav'?'on':'';
+  vez++;vendo='';marcando='';
+  $('tela-fav').hidden=n!=='fav';$('tela').hidden=n!=='perto'&&n!=='ir'&&n!=='ponto';$('ir').hidden=n!=='ir';
+  for(const k of ['mapa','perto','ir','fav'])$('a-'+k).className=n===k?'on':'';
 }
+// vez: descarta respostas que chegam depois que a pessoa já mudou de tela
+let vez=0,vendo='',marcando='',origem=null,destino=null,marcaO=null,marcaD=null;
+function tela(n,titulo,aviso){aba(n);$('titulo').textContent=titulo;$('aviso').textContent=aviso;$('lista').replaceChildren();return vez}
+function item(texto,detalhe,acao){const b=document.createElement('button'),p=document.createElement('small');b.type='button';b.textContent=texto;p.textContent=detalhe;b.append(p);b.onclick=acao;$('lista').append(b)}
+const dist=m=>m<1000?m+' m':(m/1000).toFixed(1)+' km';
+const tempo=t=>t.length?t.map(m=>m<1?'chegando':'~'+m+' min').join(', '):'sem previsão agora';
+function localizar(){return new Promise((ok,erro)=>{
+  if(eu)return ok(eu);
+  if(!navigator.geolocation||!isSecureContext)return erro();
+  navigator.geolocation.getCurrentPosition(p=>ok([p.coords.latitude,p.coords.longitude]),erro,{enableHighAccuracy:true,timeout:10000});
+})}
+function marcar(qual,titulo){aba('mapa');marcando=qual;$('s').textContent=titulo}
+mapa.on('click',e=>{
+  if(!marcando)return;const p=[e.latlng.lat,e.latlng.lng],qual=marcando;
+  if(qual==='destino'){destino=p;marcaD=marcaD||L.marker(p).addTo(mapa);marcaD.setLatLng(p);calcular()}
+  else{origem=p;marcaO=marcaO||L.circleMarker(p,{radius:8,color:'#fff',fillColor:'#14213d',fillOpacity:1}).addTo(mapa);marcaO.setLatLng(p);qual==='perto'?pontosPerto():calcular()}
+});
+async function pontosPerto(){
+  const v=tela('perto','Perto de mim','Procurando você…');let p;
+  try{p=await localizar()}catch(e){
+    if(v!==vez)return;
+    if(!origem){$('aviso').textContent='Sem acesso à sua localização.';item('Marcar onde estou no mapa','',()=>marcar('perto','Toque no mapa onde você está.'));return}
+    p=origem}
+  try{const d=await pedir(`/perto?lat=${p[0]}&lon=${p[1]}`);if(v!==vez)return;
+    $('aviso').textContent=d.length?'Distâncias em linha reta.':'Nenhum ponto a menos de 800 m.';
+    d.forEach(x=>item(`${x.nome} · ${dist(x.dist)}`,x.linhas.join(' · '),()=>verPonto(x.id)));
+    if(!eu)item('Mudar onde estou','',()=>marcar('perto','Toque no mapa onde você está.'));
+  }catch(e){if(v===vez)$('aviso').textContent='Não consegui buscar os pontos. Tente de novo.'}
+}
+async function verPonto(id,atualizando){
+  if(!atualizando){tela('ponto','Ponto','Buscando…');vendo=id}
+  const v=vez;
+  try{const d=await pedir('/ponto?id='+encodeURIComponent(id));if(v!==vez)return;
+    if(!d)throw 0;
+    $('titulo').textContent=d.nome;$('lista').replaceChildren();
+    $('aviso').textContent=d.gps?'Previsões estimadas pelo GPS.':'GPS indisponível agora. Linhas deste ponto:';
+    d.linhas.forEach(x=>item(`${x.linha} → ${x.destino}`,tempo(x.min),()=>buscar(x.linha,{sentido:x.sentido,lat:d.lat,lon:d.lon})));
+  }catch(e){if(v===vez)$('aviso').textContent='Não consegui atualizar este ponto.'}
+}
+async function calcular(){
+  const v=tela('ir','Como chegar','Procurando linhas diretas…');
+  if(!destino){$('aviso').textContent='Digite um endereço ou marque o destino no mapa.';return}
+  let p=origem;
+  if(!p)try{p=await localizar()}catch(e){
+    if(v!==vez)return;
+    $('aviso').textContent='Sem acesso à sua localização.';item('Marcar de onde saio no mapa','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));return}
+  try{const d=await pedir(`/ir?lat=${p[0]}&lon=${p[1]}&dlat=${destino[0]}&dlon=${destino[1]}`);if(v!==vez)return;
+    $('aviso').textContent=d.length?'Sem baldeação. Caminhadas em linha reta.':'Nenhuma linha direta com pontos a até 700 m da saída e do destino. Trajetos com baldeação ainda não são calculados.';
+    d.forEach(o=>item(`${o.linha} → ${o.destino}`,`Suba em ${o.sobe.nome} (${dist(o.ate)} a pé). Desça em ${o.desce} (${dist(o.depois)} até o destino). ${dist(o.viagem)} de ônibus. Próximo: ${tempo(o.min)}.`,
+      ()=>buscar(o.linha,{sentido:o.sentido,lat:o.sobe.lat,lon:o.sobe.lon})));
+    item('Mudar de onde saio','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));
+  }catch(e){if(v===vez)$('aviso').textContent='Não consegui calcular. Tente de novo.'}
+}
+$('onde').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;$('q').blur();
+  const v=tela('ir','Como chegar','Procurando o endereço…');
+  try{const d=await pedir('/local?q='+encodeURIComponent(q));if(v!==vez)return;
+    $('aviso').textContent=d.length?'Qual destes? (endereços © OpenStreetMap)':'Endereço não encontrado. Tente outro nome ou marque no mapa.';
+    d.forEach(x=>item(x.nome,'',()=>{destino=[x.lat,x.lon];marcaD=marcaD||L.marker(destino).addTo(mapa);marcaD.setLatLng(destino);calcular()}));
+  }catch(e){if(v===vez)$('aviso').textContent='A busca de endereço falhou. Marque o destino no mapa.'}
+};
+$('no-mapa').onclick=()=>marcar('destino','Toque no mapa no seu destino.');
+$('a-perto').onclick=pontosPerto;$('a-ir').onclick=calcular;
+$('todas').onclick=()=>verPonto(ponto.id);
+$('l').oninput=()=>{$('x').hidden=!$('l').value};
+$('x').onclick=()=>{
+  linha='';sentido='';formas={};onibus=[];ponto=null;enquadrar=false;$('l').value='';$('x').hidden=true;
+  rota.clearLayers();grupo.clearLayers();menus();$('acoes').hidden=true;$('prev').hidden=true;
+  $('s').textContent='Digite o número da linha para começar.';$('l').focus();
+};
+setInterval(()=>{if(vendo)verPonto(vendo,true)},20000);
 $('a-mapa').onclick=()=>aba('mapa');$('a-fav').onclick=()=>aba('fav');
 new ResizeObserver(()=>document.documentElement.style.setProperty('--folha',$('folha').offsetHeight+'px')).observe($('folha'));
 async function buscar(n,alvo){
   aba('mapa');$('l').blur();
-  linha=n;$('l').value=n;sentido='';ponto=null;formas={};onibus=[];enquadrar=!alvo;
+  linha=n;$('l').value=n;$('x').hidden=false;sentido='';ponto=null;formas={};onibus=[];enquadrar=!alvo;
   rota.clearLayers();grupo.clearLayers();menus();$('prev').hidden=true;$('s').textContent='Buscando…';
   atualizar();
   try{const d=await pedir('/trajeto?linha='+encodeURIComponent(n));if(n!==linha)return;formas=d;
@@ -442,6 +627,26 @@ class App(BaseHTTPRequestHandler):
             dados = {k: {c: s[c] for c in ("nome", "trajeto", "paradas")}
                      for k, s in sorted(linhas.get(linha, {}).items())}
             return self.responder(200, "application/json", json.dumps(dados))
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        if url.path in ("/perto", "/ponto", "/ir", "/local"):
+            try:
+                if url.path == "/local":
+                    dados = procurar_local(q["q"])
+                elif not pontos_idx:
+                    return self.responder(503, "application/json", "null")
+                elif url.path == "/perto":
+                    dados = perto((float(q["lat"]), float(q["lon"])))
+                elif url.path == "/ponto":
+                    dados = no_ponto(q.get("id"))
+                else:
+                    dados = como_chegar((float(q["lat"]), float(q["lon"])),
+                                        (float(q["dlat"]), float(q["dlon"])))
+                return self.responder(200, "application/json", json.dumps(dados))
+            except (KeyError, ValueError):
+                return self.responder(400, "application/json", "null")
+            except Exception as e:
+                print("Erro:", e)
+                return self.responder(502, "application/json", "null")
         if url.path != "/api":
             return self.responder(404, "text/plain", "Não encontrado")
         try:
