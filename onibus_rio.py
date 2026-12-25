@@ -25,9 +25,12 @@ ultimo_feed = {}  # url -> (hora, entidades) da última resposta com dados
 # chave gratuita opcional do mapa: carto.com/basemaps/apikey
 CHAVE = "".join(c for c in os.environ.get("CARTO_KEY", "") if c.isalnum() or c in "-_.")
 trava = threading.Lock()
+trava_transito = threading.Lock()  # separada: o mapa não espera a consulta à Prefeitura
+ARQUIVO_TRANSITO = "transito.json"  # medições recentes, para sobreviver a um reinício
 # trânsito medido pelos próprios ônibus
 JANELA = 600             # segundos: só vale o que foi medido nos últimos 10 min
 transito = {}            # (quadrado, direção) -> deque de (hora, carro, km/h, de, para)
+andando = {}             # carro -> (hora, linha, direção, de, para) do último movimento
 ruas, finais = {}, {}    # linha -> quadradinhos do trajeto / pontas do trajeto
 linhas_brt = set()
 # último sinal de cada linha e rastro recente dos carros (para medir o intervalo)
@@ -91,16 +94,28 @@ def medir(linha, carro, antes, depois):
         return  # no ponto final, parado não quer dizer trânsito
     d = metros(a, b)
     kmh = d / dt * 3.6
-    if d < 25 or kmh > 90:  # parado não tem direção; acima de 90 é salto do GPS
+    if kmh > 90:  # salto do GPS
         return
-    rumo = math.degrees(math.atan2((b[1]-a[1]) * math.cos(math.radians(a[0])), b[0]-a[0])) % 360
-    chave = quadrado((a[0]+b[0]) / 2, (a[1]+b[1]) / 2), int((rumo + 45) // 90) % 4
-    transito.setdefault(chave, deque(maxlen=40)).append((depois[0], carro, kmh, a, b))
+    if d < 25:
+        # parado não tem direção: usa a do último movimento, senão o engarrafamento some
+        ultimo = andando.get(carro)
+        if not ultimo or ultimo[1] != linha or depois[0] - ultimo[0] > JANELA:
+            return
+        _, _, direcao, de, para = ultimo
+        onde = b
+    else:
+        rumo = math.degrees(math.atan2((b[1]-a[1]) * math.cos(math.radians(a[0])), b[0]-a[0])) % 360
+        direcao, de, para = int((rumo + 45) // 90) % 4, a, b
+        andando[carro] = (depois[0], linha, direcao, a, b)
+        onde = (a[0]+b[0]) / 2, (a[1]+b[1]) / 2
+    chave = quadrado(*onde), direcao
+    with trava_transito:
+        transito.setdefault(chave, deque(maxlen=40)).append((depois[0], carro, kmh, de, para))
 
 
 def ver_transito():
     agora, saida = time.time(), []
-    with trava:
+    with trava_transito:
         for chave, fila in list(transito.items()):
             v = [x for x in fila if agora - x[0] <= JANELA]
             if not v:
@@ -118,7 +133,7 @@ def ver_transito():
 def velocidades():
     """(quadrado, direção) -> m/s medidos agora."""
     agora, saida = time.time(), {}
-    with trava:
+    with trava_transito:
         for chave, fila in transito.items():
             v = [x for x in fila if agora - x[0] <= JANELA]
             if len(v) >= 3 and len({x[1] for x in v}) >= 2:
@@ -126,7 +141,7 @@ def velocidades():
     return saida
 
 
-def tempo_onibus(linha, pontos, vel):
+def tempo_onibus(linha, pontos, vel, padrao=V_ONIBUS):
     """(segundos no ônibus, metros com trânsito medido, metros totais)."""
     seg = medido = total = 0
     for a, b in zip(pontos, pontos[1:]):
@@ -140,7 +155,7 @@ def tempo_onibus(linha, pontos, vel):
         for i in range(n):  # trechos longos cruzam mais de um quadrado
             f = (i + .5) / n
             v = vel.get((quadrado(a[0] + (b[0]-a[0])*f, a[1] + (b[1]-a[1])*f), quadrante))
-            seg += d / n / (v or V_ONIBUS)
+            seg += d / n / (v or padrao)
             medido += d / n if v else 0
     return seg, medido, total
 
@@ -166,11 +181,32 @@ def ordenar_por_tempo(opcoes):
     return sorted(opcoes, key=lambda o: o["total"])
 
 
+def salvar_transito():
+    with trava_transito:
+        dados = [(c, d, list(f)) for (c, d), f in transito.items()]
+    try:
+        with open(ARQUIVO_TRANSITO + ".tmp", "w") as arq:
+            json.dump(dados, arq)
+        os.replace(ARQUIVO_TRANSITO + ".tmp", ARQUIVO_TRANSITO)
+    except OSError as e:
+        print("Aviso: não salvei o trânsito:", e)
+
+
+def carregar_transito():
+    try:
+        with open(ARQUIVO_TRANSITO) as arq:
+            for c, d, f in json.load(arq):
+                transito[tuple(c), d] = deque(map(tuple, f), maxlen=40)
+    except (OSError, ValueError):
+        pass  # primeira vez, ou arquivo estragado: começa vazio
+
+
 def coletar():
     """Consulta o GPS mesmo sem ninguém com o app aberto, para ter o que medir."""
     while True:
         try:
             posicoes()
+            salvar_transito()
         except Exception as e:
             print("Erro na coleta:", e)
         time.sleep(30)
@@ -401,13 +437,17 @@ def chegadas(pedidos):
         return None
     querem = {p[0] for p in pedidos}
     onibus = [detalhar(o) for o in todos if o["linha"] in querem and time.time() - o["hora"] < 300]
-    saida = {}
+    vel, saida = velocidades(), {}
     for linha, sentido, m in pedidos:
         t = []
         for o in onibus:
             if o["linha"] == linha and o["sentido"] == sentido and o["m"] is not None and o["m"] < m:
                 v = min(10, max(2.2, o["media"] or 4.7))
-                t.append(max(0, round(((m - o["m"]) / v - (time.time() - o["hora"])) / 60)))
+                seg = (m - o["m"]) / v
+                if linha not in linhas_brt:  # usa o trânsito medido no caminho até o ponto
+                    caminho = trecho(linhas[linha][sentido], o["m"], m)
+                    seg = tempo_onibus(linha, caminho, vel, v)[0]
+                t.append(max(0, round((seg - (time.time() - o["hora"])) / 60)))
         saida[linha, sentido, m] = sorted(t)[:3]
     return saida
 
@@ -1163,17 +1203,22 @@ if(navigator.permissions)navigator.permissions.query({name:'geolocation'}).then(
 $('mp').onclick=()=>{$('estilos').hidden=!$('estilos').hidden};
 const camadaTr=L.layerGroup();
 const cores={lento:'#d7263d',moderado:'#f29e1f',livre:'#2e9e5b'};
+let ultimoTr=[];
+// afasta cada sentido 4 pixels para a sua direita, em qualquer zoom
+function desenharTr(){
+  camadaTr.clearLayers();
+  for(const t of ultimoTr){
+    const a=mapa.project(t.de),b=mapa.project(t.para),dx=b.x-a.x,dy=b.y-a.y,n=Math.hypot(dx,dy)||1;
+    const desvio=p=>mapa.unproject([p.x-dy/n*4,p.y+dx/n*4]);
+    L.polyline([desvio(a),desvio(b)],{color:cores[t.nivel],weight:5,opacity:.85})
+      .bindTooltip(`Ônibus a ~${t.kmh} km/h`).addTo(camadaTr);
+  }
+}
+mapa.on('zoomend',()=>{if(mapa.hasLayer(camadaTr))desenharTr()});
 async function verTransito(){
   if(!mapa.hasLayer(camadaTr))return;
   try{const d=await pedir('/transito');if(!mapa.hasLayer(camadaTr))return;
-    camadaTr.clearLayers();
-    for(const t of d){
-      // desloca para a direita do sentido, para ida e volta não se cobrirem
-      const k=Math.cos(t.de[0]*Math.PI/180),dx=(t.para[1]-t.de[1])*k,dy=t.para[0]-t.de[0],n=Math.hypot(dx,dy)||1;
-      const desvio=p=>[p[0]-dx/n*.0002,p[1]+dy/n*.0002/k];
-      L.polyline([desvio(t.de),desvio(t.para)],{color:cores[t.nivel],weight:6,opacity:.85})
-        .bindTooltip(`Ônibus a ~${t.kmh} km/h`).addTo(camadaTr);
-    }
+    ultimoTr=d;desenharTr();
     $('lenda').textContent=d.length?'Ritmo dos ônibus: 🔴 lento 🟠 moderado 🟢 livre':'Juntando dados do trânsito. Aguarde alguns minutos.';
   }catch(e){$('lenda').textContent='Não consegui buscar o trânsito.'}
 }
@@ -1256,6 +1301,7 @@ class App(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     carregar_linhas()
+    carregar_transito()
     threading.Thread(target=coletar, daemon=True).start()
     print("Abra http://localhost:8000")
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", 8000))), App).serve_forever()
