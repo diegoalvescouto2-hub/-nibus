@@ -18,6 +18,8 @@ rotas, viagens = {}, {}  # route_id -> linha; trip_id -> (route_id, sentido)
 linhas = {}              # linha -> {sentido: {nome, trajeto, acum, paradas}}
 historico, sentidos = {}, {}
 cache = {"t": 0, "onibus": []}
+# chave gratuita opcional do mapa: carto.com/basemaps/apikey
+CHAVE = "".join(c for c in os.environ.get("CARTO_KEY", "") if c.isalnum() or c in "-_.")
 trava = threading.Lock()
 
 
@@ -187,37 +189,54 @@ MANIFESTO = {"name": "Onde está meu ônibus", "short_name": "Meu ônibus", "sta
              "icons": [{"src": f"/icone-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"} for n in (192, 512)]}
 
 PAGINA = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Onde está meu ônibus</title>
 <link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/icone-192.png">
 <meta name="theme-color" content="#ffc400">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
-:root{--fundo:#fff;--texto:#14213d;color-scheme:light dark}
-@media(prefers-color-scheme:dark){:root{--fundo:#14213d;--texto:#fff}.leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.9)}}
-html,body{height:100%;margin:0;font:16px system-ui,sans-serif;background:var(--fundo);color:var(--texto)}
-body{display:flex;flex-direction:column}
-form{display:flex;gap:6px;padding:8px;background:#ffc400}
-input,button{font:700 16px system-ui;padding:9px;border:2px solid #14213d;border-radius:6px;background:#fff;color:#14213d}
-input{flex:1;min-width:0}form button{background:#14213d;color:#fff}
-nav{display:flex;gap:6px;overflow-x:auto;padding:0 8px;flex-shrink:0}
-nav button{margin:6px 0;white-space:nowrap;font-size:14px}
-nav button.on{background:#ffc400}
-p{margin:0;padding:6px 10px}
-#mapa{flex:1;min-height:0}
-.bus{position:relative;width:30px;height:30px;border-radius:50%;background:#ffc400;border:2px solid #14213d;text-align:center;line-height:29px;font-size:17px}
-.bus i{position:absolute;inset:-11px 0 0;height:52px;top:-11px;text-align:center;font:12px/11px system-ui;color:#e4572e;font-style:normal}
-.perto{box-shadow:0 0 0 5px #2a7fff}
+:root{--cartao:#fff;--texto:#14213d;--filtro:saturate(.45) brightness(1.06) contrast(.92);color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--cartao:#1b2438;--texto:#f2f4f8;--filtro:invert(1) hue-rotate(180deg) saturate(.35) brightness(.9)}}
+html,body{height:100%;margin:0;font:15px system-ui,sans-serif;color:var(--texto);background:var(--cartao)}
+#mapa{position:fixed;inset:0}
+.suave .leaflet-tile{filter:var(--filtro)}
+#topo,#base{position:fixed;left:10px;right:10px;z-index:1000;max-width:460px;margin:auto}
+#topo{top:calc(10px + env(safe-area-inset-top,0px))}
+#base{bottom:calc(24px + env(safe-area-inset-bottom,0px))}
+form,#base{background:var(--cartao);border-radius:18px;box-shadow:0 4px 20px #0003}
+form{display:flex;gap:4px;padding:6px}
+input,button{font:600 15px system-ui;border:0;border-radius:12px;padding:10px 12px;background:transparent;color:var(--texto)}
+input{flex:1;min-width:0;font-size:17px}
+form button[type=submit]{background:#ffc400;color:#14213d}
+nav{display:flex;gap:6px;overflow-x:auto;padding-top:8px;scrollbar-width:none}
+nav:empty{display:none}
+nav button{white-space:nowrap;background:var(--cartao);box-shadow:0 2px 8px #0002;border-radius:99px;padding:8px 14px;font-size:13px}
+nav button.on{background:#14213d;color:#fff;outline:2px solid #ffc400}
+#base{padding:12px 16px}
+p{margin:0}
+#prev{margin-top:6px;font-weight:700;font-size:17px}
+.bus{position:relative;box-sizing:border-box;width:44px;height:26px;border-radius:9px;background:#ffc400;color:#14213d;border:2px solid #fff;box-shadow:0 2px 8px #0006;text-align:center;font:800 12px/22px system-ui}
+.bus i{position:absolute;left:14px;top:-13px;width:12px;height:48px;font:11px/11px system-ui;color:#14213d;text-shadow:0 0 3px #fff;font-style:normal}
+.perto{background:#2a7fff;color:#fff}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--cartao);color:var(--texto)}
 </style></head><body>
-<form id="f"><input id="l" placeholder="Linha (ex.: 474)" aria-label="Número da linha">
-<button>Buscar</button><button type="button" id="fav" aria-label="Favoritar">☆</button><button type="button" id="eu" aria-label="Onde estou">📍</button></form>
-<nav id="favs"></nav><nav id="dirs"></nav>
-<p id="s" role="status">Digite o número da linha.</p><p id="prev" role="status" hidden></p><div id="mapa"></div>
+<div id="mapa"></div>
+<div id="topo"><form id="f"><input id="l" placeholder="Qual linha? (ex.: 474)" aria-label="Número da linha">
+<button type="submit">Buscar</button><button type="button" id="fav" aria-label="Favoritar">☆</button><button type="button" id="eu" aria-label="Onde estou">📍</button></form>
+<nav id="favs"></nav><nav id="dirs"></nav></div>
+<div id="base"><p id="s" role="status">Digite o número da linha.</p><p id="prev" role="status" hidden></p></div>
 <script>
 const $=id=>document.getElementById(id);
-const mapa=L.map('mapa').setView([-22.91,-43.3],11);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap | SMTR/data.rio'}).addTo(mapa);
+const mapa=L.map('mapa',{zoomControl:false}).setView([-22.91,-43.3],11);
+const chave='__CHAVE__';
+if(chave){
+  const estilo=matchMedia('(prefers-color-scheme:dark)').matches?'dark_all':'voyager';
+  L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/${estilo}/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(chave)}`,{attribution:'© OpenStreetMap © CARTO | SMTR/data.rio',maxZoom:20}).addTo(mapa);
+}else{
+  mapa.getContainer().classList.add('suave');
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap | SMTR/data.rio',maxZoom:19}).addTo(mapa);
+}
 const rota=L.layerGroup().addTo(mapa),grupo=L.layerGroup().addTo(mapa);
 let linha='',sentido='',formas={},onibus=[],eu=null,ponto=null,marcaEu=null,seguir=false,enquadrar=false;
 let favs=[];try{favs=JSON.parse(localStorage.getItem('favs'))||[]}catch(e){}
@@ -235,8 +254,9 @@ function desenharRota(){
   rota.clearLayers();
   for(const [k,f] of Object.entries(formas)){
     if(sentido&&k!==sentido)continue;
-    L.polyline(f.trajeto,{color:k==='1'?'#e4572e':'#2a7fff',weight:4,opacity:.7}).addTo(rota);
-    if(sentido)f.paradas.forEach(p=>L.circleMarker([p.lat,p.lon],{radius:6,color:'#2a7fff',fillColor:'#fff',fillOpacity:1})
+    L.polyline(f.trajeto,{color:'#fff',weight:9,opacity:.9}).addTo(rota);
+    L.polyline(f.trajeto,{color:k==='1'?'#e4572e':'#2a7fff',weight:5}).addTo(rota);
+    if(sentido)f.paradas.forEach(p=>L.circleMarker([p.lat,p.lon],{radius:5,weight:2,color:'#14213d',fillColor:'#fff',fillOpacity:1})
       .on('click',()=>{ponto=p;desenhar()}).addTo(rota));
   }
 }
@@ -260,7 +280,8 @@ function desenhar(){
   for(const o of d){
     const min=Math.max(0,Math.round((Date.now()/1000-o.hora)/60));
     const seta=o.rumo===null?'':`<i style="transform:rotate(${Math.round(o.rumo)}deg)">▲</i>`;
-    const icon=L.divIcon({className:'',iconSize:[34,34],html:`<div class="bus ${o===perto?'perto':''}">🚌${seta}</div>`});
+    const num=linha.replace(/[^A-Z0-9]/g,'').slice(0,5);
+    const icon=L.divIcon({className:'',iconSize:[44,26],html:`<div class="bus ${o===perto?'perto':''}">${num}${seta}</div>`});
     const texto=document.createElement('div');
     texto.textContent=`Carro ${o.carro}, ${o.vel} km/h, há ${min} min`;
     L.marker([o.lat,o.lon],{icon,opacity:min>5?.4:1}).bindPopup(texto,{autoPan:false}).addTo(grupo);
@@ -273,7 +294,7 @@ function desenhar(){
     $('s').textContent=t;
   }
   previsao();
-  if(enquadrar&&d.length){mapa.fitBounds(d.map(o=>[o.lat,o.lon]).concat(eu?[eu]:[]),{padding:[30,30],maxZoom:15});enquadrar=false}
+  if(enquadrar&&d.length){mapa.fitBounds(d.map(o=>[o.lat,o.lon]).concat(eu?[eu]:[]),{paddingTopLeft:[30,160],paddingBottomRight:[30,130],maxZoom:15});enquadrar=false}
 }
 async function pedir(u){const r=await fetch(u);if(!r.ok)throw 0;return r.json()}
 async function atualizar(){
@@ -319,7 +340,7 @@ class App(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         linha = parse_qs(url.query).get("linha", [""])[0].strip().upper()
         if url.path == "/":
-            return self.responder(200, "text/html", PAGINA)
+            return self.responder(200, "text/html", PAGINA.replace("__CHAVE__", CHAVE))
         if url.path == "/manifest.json":
             return self.responder(200, "application/manifest+json", json.dumps(MANIFESTO))
         if url.path in ("/icone-192.png", "/icone-512.png"):
