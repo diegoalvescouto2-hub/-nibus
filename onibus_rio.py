@@ -29,6 +29,9 @@ JANELA = 600             # segundos: só vale o que foi medido nos últimos 10 m
 transito = {}            # (quadrado, direção) -> deque de (hora, carro, km/h, de, para)
 ruas, finais = {}, {}    # linha -> quadradinhos do trajeto / pontas do trajeto
 linhas_brt = set()
+# último sinal de cada linha e rastro recente dos carros (para medir o intervalo)
+visto, rastro, INICIO = {}, {}, time.time()
+JANELA_INTERVALO = 5400  # segundos: passagens dos últimos 90 min
 # estimativa de tempo (m/s): ônibus sem medição, BRT e caminhada
 V_ONIBUS, V_BRT, V_PE = 4.7, 7.0, 1.2
 ESPERA_SEM_GPS = 15      # minutos, quando não há previsão do 1º ônibus
@@ -286,9 +289,54 @@ def posicoes():
                 if h and not brt:
                     medir(o["linha"], o["carro"], h[-1][:3], (o["hora"], o["lat"], o["lon"]))
                 h.append((o["hora"], o["lat"], o["lon"], o["linha"]))
+            anotar(o)
             lista.append(o)
         cache.update(t=time.time(), onibus=lista)
         return lista
+
+
+def anotar(o):
+    """Guarda o último sinal da linha e o rastro do carro (chamar com a trava)."""
+    hora = min(o["hora"], time.time())
+    if not hora:
+        return
+    visto[o["linha"]] = max(hora, visto.get(o["linha"], 0))
+    r = rastro.setdefault(o["linha"], {}).setdefault(o["carro"], deque(maxlen=120))
+    if not r or hora - r[-1][0] >= 45:
+        r.append((hora, o["lat"], o["lon"], o["sentido"]))
+
+
+def intervalo(linha, sentido, m=None):
+    """(mediana em minutos entre passagens num ponto do trajeto, nº de passagens)."""
+    s = linhas.get(linha, {}).get(sentido)
+    if not s:
+        return None, 0
+    if m is None:  # sem ponto escolhido: mede no meio do trajeto
+        m = s["acum"][-1] / 2
+    ref = trecho(s, m, m)[0]
+    with trava:
+        carros = [list(r) for r in rastro.get(linha, {}).values()]
+    limite, passagens = time.time() - JANELA_INTERVALO, []
+    for r in carros:
+        ultima = 0
+        for a, b in zip(r, r[1:]):
+            if a[0] < limite or b[0] - a[0] > 300 or b[3] not in (sentido, None):
+                continue
+            if min(metros(ref, a[1:3]), metros(ref, b[1:3])) > 3000:
+                continue
+            m0, d0, _ = projetar(s, a[1:3])
+            m1, d1, _ = projetar(s, b[1:3])
+            if d0 < 150 and d1 < 150 and m0 < m <= m1 and m1 - m0 < 4000:
+                hora = a[0] + (b[0] - a[0]) * (m - m0) / (m1 - m0)
+                if hora - ultima > 600:
+                    passagens.append(hora)
+                    ultima = hora
+    passagens.sort()
+    difs = sorted(b - a for a, b in zip(passagens, passagens[1:]))
+    if len(difs) < 2:
+        return None, len(passagens)
+    meio = (difs[(len(difs) - 1) // 2] + difs[len(difs) // 2]) / 2
+    return round(meio / 60), len(passagens)
 
 
 def detalhar(o):
@@ -813,6 +861,27 @@ function previsao(){
   for(const x of t){const c=cria('div','');c.append(cria('b',x.min<1?'Já':'~'+x.min),cria('small',(x.min<1?'chegando':'min')+' · '+x.carro));cartoes.append(c)}
   caixa.append(cartoes);
 }
+let situ={chave:''};
+const chaveSitu=()=>`linha=${encodeURIComponent(linha)}&sentido=${sentido||''}&m=${ponto?ponto.m:''}`;
+async function situacao(){
+  const chave=chaveSitu();
+  if(situ.chave!==chave)situ={chave};
+  try{const d=await pedir('/situacao?'+chave);if(chave!==chaveSitu())return;situ={chave,d};desenhar()}catch(e){}
+}
+function textoSitu(){
+  if(situ.chave!==chaveSitu()){situacao();return ''}
+  const d=situ.d;if(!d)return '';
+  const hm=t=>new Date(t*1000).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  let t='';
+  const ha=d.visto?Math.round((Date.now()/1000-d.visto)/60):null;
+  if(ha===null)t+=`. Sem sinal desta linha desde que o app foi ligado (${hm(d.desde)})`;
+  else if(ha>=5)t+=`. Último sinal da linha às ${hm(d.visto)}, há ${ha<60?ha+' min':Math.floor(ha/60)+' h '+ha%60+' min'}`;
+  if(sentido){
+    const onde=ponto?'neste ponto':'no meio do trajeto';
+    t+=d.intervalo!==null?`. Passando a cada ~${d.intervalo} min ${onde} (últimos 90 min)`:`. Intervalo ${onde}: ainda sem passagens suficientes`;
+  }
+  return t;
+}
 function desenhar(){
   grupo.clearLayers();
   const d=onibus.filter(o=>!sentido||o.sentido===sentido);
@@ -831,7 +900,7 @@ function desenhar(){
     if(perto){const m=mapa.distance(eu,[perto.lat,perto.lon]);t+=`. Mais perto (em linha reta): ${m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km'}`}
     const sem=onibus.filter(o=>o.sentido===null).length;
     if(sentido&&sem)t+=`. ${sem} ainda sem sentido identificado (veja em Todos)`;
-    $('s').textContent=t;
+    $('s').textContent=t+textoSitu();
   }
   previsao();
   if(enquadrar&&d.length){mapa.fitBounds(d.map(o=>[o.lat,o.lon]).concat(eu?[eu]:[]),{paddingTopLeft:[30,140],paddingBottomRight:[70,220],maxZoom:15});enquadrar=false}
@@ -839,7 +908,7 @@ function desenhar(){
 async function pedir(u){const r=await fetch(u);if(!r.ok)throw 0;return r.json()}
 async function atualizar(){
   if(!linha)return;const pedida=linha;
-  try{const d=await pedir('/api?linha='+encodeURIComponent(pedida));if(pedida!==linha)return;onibus=d;desenhar()}
+  try{const d=await pedir('/api?linha='+encodeURIComponent(pedida));if(pedida!==linha)return;onibus=d;desenhar();situacao()}
   catch(e){$('s').textContent='Não consegui buscar os dados. Tento de novo em 20 s.'}
 }
 function aba(n){
@@ -1070,6 +1139,14 @@ class App(BaseHTTPRequestHandler):
                      for k, s in sorted(linhas.get(linha, {}).items())}
             return self.responder(200, "application/json", json.dumps(dados))
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        if url.path == "/situacao":
+            try:
+                m = float(q["m"]) if q.get("m") else None
+            except ValueError:
+                return self.responder(400, "application/json", "null")
+            minutos, n = intervalo(linha, q.get("sentido"), m)
+            return self.responder(200, "application/json", json.dumps(
+                {"visto": visto.get(linha), "desde": INICIO, "intervalo": minutos, "passagens": n}))
         fora = caras if q.get("sem") == "1" else ()
         if url.path in ("/perto", "/ponto", "/ir", "/local", "/cep"):
             try:
