@@ -838,6 +838,12 @@ h2::after{content:"";flex:1;height:1px;background:var(--borda)}
 #tour nav{display:flex;align-items:center;justify-content:space-between;margin-top:10px}
 #tour nav button{flex:0 0 auto;padding:8px 12px;background:var(--suave)}
 #tour #t-prox{background:#ffc400;color:#14213d}
+#bordo{margin-top:8px}#bordo b{display:block;font-size:17px}
+#bordo ul{margin:6px 0;padding-left:18px}#bordo select,#bordo button,#embarcar{width:100%;min-height:44px;margin-top:6px;border-radius:14px;border:1px solid var(--borda);background:var(--suave);color:var(--texto);font:600 15px Barlow,system-ui,sans-serif}
+#embarcar,.leaflet-popup-content button.embarca{background:#ffc400;color:#14213d}
+.leaflet-popup-content button.embarca{display:block;width:100%;margin-top:6px;padding:9px;border-radius:10px}
+#bordo.alerta{background:#ffc400;color:#14213d;border-radius:16px;padding:10px}#bordo.alerta select,#bordo.alerta button{background:#fff;color:#14213d}
+.bus.meu{background:#14213d;color:#ffc400;transform:scale(1.25)}
 </style></head><body>
 <div id="mapa"></div>
 <div id="topo"><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
@@ -845,7 +851,7 @@ h2::after{content:"";flex:1;height:1px;background:var(--borda)}
 <nav id="dirs"></nav><nav id="estilos" hidden></nav><p id="lenda" role="status" hidden></p></div>
 <div id="fabs"><button type="button" id="ajuda" aria-label="Ver tutorial">❔</button><button type="button" id="tr" aria-label="Mostrar trânsito" aria-pressed="false">🚦</button><button type="button" id="mp" aria-label="Estilo do mapa"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg></button>
 <button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
-<div id="folha"><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">✏️ Renomear</button><button type="button" id="todas">🚏 Todas as linhas</button></div></div>
+<div id="folha"><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><button type="button" id="embarcar" hidden>🚌 Estou nesse ônibus</button><div id="bordo" aria-live="polite" hidden></div><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">✏️ Renomear</button><button type="button" id="todas">🚏 Todas as linhas</button></div></div>
 <section id="tela" hidden><h1 id="titulo"></h1>
 <div id="ir" hidden><form id="onde"><input id="q" placeholder="Para onde?" aria-label="Destino" enterkeyhint="search"><button type="submit">Buscar</button></form>
 <button type="button" id="no-mapa">📍 Marcar destino no mapa</button><div id="dsalvos" class="destinos"></div><button type="button" id="favd" hidden></button></div>
@@ -973,7 +979,97 @@ function pontoPerto(){
   const f=formas[sentido];if(!f||!f.paradas.length)return;
   ponto=f.paradas.reduce((a,b)=>mapa.distance(eu,[b.lat,b.lon])<mapa.distance(eu,[a.lat,a.lon])?b:a);
 }
+// ---- "estou nesse ônibus" ----
+let noBus=null,telaAcesa=null;
+// mesma conta do servidor: metros percorridos no trajeto e distância até ele
+function noTrajeto(t,p,de=0,ate=1e9){
+  const k=Math.cos(p[0]*Math.PI/180)*111320;let ac=0,m=0,d=1e9;
+  for(let i=0;i<t.length-1;i++){
+    const ax=(t[i][1]-p[1])*k,ay=(t[i][0]-p[0])*110540,dx=(t[i+1][1]-t[i][1])*k,dy=(t[i+1][0]-t[i][0])*110540;
+    const c=Math.hypot((t[i+1][1]-t[i][1])*111320*Math.cos(t[i][0]*Math.PI/180),dy);
+    if(ac+c>=de&&ac<=ate){
+      const u=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(dx*dx+dy*dy||1))),dist=Math.hypot(ax+u*dx,ay+u*dy);
+      if(dist<d){d=dist;m=ac+u*c}
+    }
+    ac+=c;
+  }
+  return {m,d};
+}
+function el(tag,texto){const e=document.createElement(tag);e.textContent=texto||'';return e}
+async function manterTela(){try{if(noBus&&navigator.wakeLock)telaAcesa=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)manterTela()});
+function embarcar(o,k){
+  k=k||o.sentido;mapa.closePopup();
+  const f=formas[k];if(!f){$('s').textContent='Não tenho o trajeto desse ônibus.';return}
+  sentido=k;ponto=null;plano=null;enquadrar=false;desenharRota();menus();
+  const ini=noTrajeto(f.trajeto,[o.lat,o.lon]);
+  noBus={carro:o.carro,linha,sentido:k,m:o.m??ini.m,seguir:true,avisado:false,destino:null};
+  const c=$('bordo');c.replaceChildren(el('b'),el('small'),el('ul'));
+  const sel=el('select');sel.setAttribute('aria-label','Onde você vai descer');
+  sel.add(new Option('Avisar quando eu for descer em…',''));
+  f.paradas.forEach((p,i)=>{if(p.m>noBus.m)sel.add(new Option(p.nome,i))});
+  sel.onchange=()=>{noBus.destino=sel.value===''?null:f.paradas[+sel.value];noBus.avisado=false;bordo()};
+  c.append(sel);
+  botao(c,'Centralizar no ônibus',false,()=>{noBus.seguir=true;bordo()});
+  botao(c,'Saí do ônibus',false,()=>{sair();desenhar()});
+  manterTela();aba('mapa');desenhar();
+}
+function sair(){
+  noBus=null;$('bordo').hidden=true;$('bordo').className='';
+  if(telaAcesa){telaAcesa.release().catch(()=>{});telaAcesa=null}
+}
+function bordo(){
+  const f=formas[noBus.sentido];if(!f)return;
+  const o=onibus.find(x=>x.carro===noBus.carro);
+  const perto=p=>noTrajeto(f.trajeto,p,noBus.m-300,noBus.m+2500);
+  const doBus=o?perto([o.lat,o.lon]):null,meu=eu?perto(eu):null;
+  // o GPS do celular é mais atual; só vale se estiver no trajeto e coerente com o ônibus
+  const usaMeu=meu&&meu.d<100&&(!doBus||doBus.d>150||Math.abs(meu.m-doBus.m)<1500);
+  let pos=null;
+  if(usaMeu){noBus.m=meu.m;pos=eu}else if(doBus&&doBus.d<150){noBus.m=doBus.m;pos=[o.lat,o.lon]}
+  if(pos&&noBus.seguir)mapa.setView(pos,Math.max(mapa.getZoom(),16));
+  const c=$('bordo'),[titulo,info,ul]=c.children;c.hidden=false;
+  titulo.textContent=`Você está no ${noBus.linha} · carro ${noBus.carro}`;
+  const idade=o?Math.round((Date.now()/1000-o.hora)/60):null;
+  info.textContent=usaMeu?'Acompanhando pelo GPS do seu celular.':!pos?'Sem posição confiável agora. Mostrando a última.':`Pelo GPS do ônibus, há ${idade} min.`;
+  const faltam=f.paradas.filter(p=>p.m>noBus.m+30);
+  ul.replaceChildren(...faltam.slice(0,3).map((p,i)=>el('li',(i?'':'Próximo: ')+p.nome)));
+  if(!faltam.length)ul.append(el('li','Fim da linha.'));
+  const d=noBus.destino;if(!d){c.className='';return}
+  const resta=d.m-noBus.m,n=faltam.filter(p=>p.m<=d.m).length;
+  const chegando=n<=2||resta<400;
+  info.textContent+=resta<-50?' Você passou do seu ponto.':` Faltam ${n} ponto(s) até ${d.nome}.`;
+  c.className=chegando?'alerta':'';
+  if(chegando&&!noBus.avisado&&pos){
+    noBus.avisado=true;titulo.textContent='🔔 Prepare-se para descer!';
+    if(navigator.vibrate)navigator.vibrate([500,200,500,200,500]);
+  }else if(chegando)titulo.textContent='🔔 Prepare-se para descer!';
+}
+mapa.on('dragstart',()=>{if(noBus)noBus.seguir=false});
+// botão do rodapé: escolhe o ônibus da linha mais perto de você
+$('embarcar').onclick=async()=>{
+  let p;try{p=await localizar()}catch(e){$('s').textContent='Sem sua localização: toque no seu ônibus no mapa.';return}
+  const lista=onibus.filter(o=>(!sentido||o.sentido===sentido)&&Date.now()/1000-o.hora<300)
+    .map(o=>[mapa.distance(p,[o.lat,o.lon]),o]).sort((a,b)=>a[0]-b[0]);
+  if(!lista.length||lista[0][0]>600){$('s').textContent='Nenhum ônibus desta linha perto de você. Se estiver nele, toque nele no mapa.';return}
+  const [d,o]=lista[0];
+  if(!o.sentido){$('s').textContent='Toque no seu ônibus no mapa e escolha o destino dele.';return}
+  if(confirm(`Você está no carro ${o.carro} (a ${Math.round(d)} m)?`))embarcar(o);
+};
+function caixaBus(carro,texto){
+  const caixa=el('div');caixa.append(el('div',texto));
+  const o=onibus.find(x=>x.carro===carro),ids=o&&o.sentido?[o.sentido]:Object.keys(formas);
+  for(const k of ids){
+    if(!formas[k])continue;
+    botao(caixa,ids.length>1?`Estou nele, indo para ${formas[k].nome}`:'🚌 Estou nesse ônibus',false,()=>embarcar(onibus.find(x=>x.carro===carro)||o,k));
+    caixa.lastChild.className='embarca';
+  }
+  return caixa;
+}
 function previsao(){
+  if(noBus&&(noBus.linha!==linha||noBus.sentido!==sentido))sair();
+  $('embarcar').hidden=!!noBus||!linha||!onibus.length;
+  if(noBus){$('prev').hidden=true;$('acoes').hidden=true;bordo();return}
   const marcado=salvo();
   $('acoes').hidden=!ponto;$('todas').hidden=!ponto||!ponto.id;$('renomear').hidden=!marcado;
   $('salvar').textContent=marcado?'★ Remover ponto':'☆ Salvar ponto';
@@ -1024,19 +1120,18 @@ function desenhar(){
     const min=Math.max(0,Math.round((Date.now()/1000-o.hora)/60));
     const seta=o.rumo===null?'':`<i style="transform:rotate(${Math.round(o.rumo)}deg)">▲</i>`;
     const num=linha.replace(/[^A-Z0-9]/g,'').slice(0,5);
-    const html=`<div class="bus ${o===perto?'perto':''}">${num}${seta}</div>`;
+    const html=`<div class="bus ${noBus&&o.carro===noBus.carro?'meu':o===perto?'perto':''}">${num}${seta}</div>`;
     const icone=()=>L.divIcon({className:'',iconSize:[44,26],html});
     const texto=`Carro ${o.carro}, ${o.vel} km/h, há ${min} min`,opacity=min>5?.4:1;
     let x=marcas.get(o.carro);
     if(!x||!grupo.hasLayer(x.m)){
       x={m:L.marker([o.lat,o.lon],{icon:icone(),opacity}),html,texto};
-      const caixa=document.createElement('div');caixa.textContent=texto;
-      x.m.bindPopup(caixa,{autoPan:false}).addTo(grupo);marcas.set(o.carro,x);
+      x.m.bindPopup(caixaBus(o.carro,texto),{autoPan:false}).addTo(grupo);marcas.set(o.carro,x);
       continue;
     }
     x.m.setLatLng([o.lat,o.lon]);x.m.setOpacity(opacity);
     if(x.html!==html){x.m.setIcon(icone());x.html=html}
-    if(x.texto!==texto){const caixa=document.createElement('div');caixa.textContent=texto;x.m.setPopupContent(caixa);x.texto=texto}
+    if(x.texto!==texto){x.m.setPopupContent(caixaBus(o.carro,texto));x.texto=texto}
   }
   if(linha){
     let t=d.length?`${d.length} ônibus da linha ${linha}`:`Nenhum ônibus da linha ${linha} nesta seleção agora.`;
@@ -1150,6 +1245,7 @@ $('a-perto').onclick=pontosPerto;$('a-ir').onclick=()=>calcular();
 $('todas').onclick=()=>verPonto(ponto.id);
 $('l').oninput=()=>{$('x').hidden=!$('l').value};
 $('x').onclick=()=>{
+  sair();$('embarcar').hidden=true;
   linha='';plano=null;sentido='';formas={};onibus=[];ponto=null;enquadrar=false;$('l').value='';$('x').hidden=true;
   rota.clearLayers();grupo.clearLayers();menus();$('acoes').hidden=true;$('prev').hidden=true;
   $('s').textContent='Digite o número da linha para começar.';$('l').focus();
