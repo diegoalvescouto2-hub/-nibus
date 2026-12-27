@@ -1,38 +1,18 @@
-"""Mostra os trajetos da linha 448 e qual deles o app usa.
-Rodar na mesma pasta do onibus_rio.py:  python diagnostico_448.py
-"""
-import csv, io, zipfile
-from collections import Counter
-import requests
-from onibus_rio import ESTATICO
+"""Rodar na mesma pasta do onibus_rio.py:  python diagnostico_448.py [linha]"""
+import sys, time
+import onibus_rio as app
 
-LINHA = "448"
+LINHA = (sys.argv[1] if len(sys.argv) > 1 else "448").upper()
+app.carregar_linhas()
+todos = app.posicoes()
 
-r = requests.get(ESTATICO, timeout=90)
-r.raise_for_status()
-z = zipfile.ZipFile(io.BytesIO(r.content))
+achados = [app.detalhar(o) for o in todos if o["linha"] == LINHA]
+print(f"\n{len(achados)} ônibus da linha {LINHA} no feed:")
+for o in achados:
+    print(f"  carro {o['carro']}  sentido={o['sentido']}  GPS há {(time.time()-o['hora'])/60:.1f} min")
 
-
-def ler(nome):
-    return csv.DictReader(io.TextIOWrapper(z.open(nome), "utf-8-sig"))
-
-
-nomes = {x["route_id"]: x["route_short_name"].upper() for x in ler("routes.txt")}
-ids = {i for i, n in nomes.items() if n == LINHA}
-if not ids:
-    print("Não há linha", LINHA, "nos dados. Parecidas:",
-          sorted({n for n in nomes.values() if LINHA in n}))
-    raise SystemExit
-
-viagens = [x for x in ler("trips.txt") if x["route_id"] in ids]
-formas = Counter((x.get("direction_id") or "0", x.get("shape_id")) for x in viagens)
-usados = set()
-for (sentido, forma), n in formas.most_common():
-    exemplo = next(x for x in viagens if x.get("shape_id") == forma
-                   and (x.get("direction_id") or "0") == sentido)
-    marca = "IGNORADO" if sentido in usados else "USADO"
-    usados.add(sentido)
-    print(f"{marca:8} sentido {sentido} | trajeto {forma} | {n} viagens | "
-          f"{exemplo.get('trip_headsign')}")
-if not viagens:
-    print("A linha existe, mas não tem nenhuma viagem cadastrada.")
+conhecidas = set(app.rotas.values())
+soltos = [o for o in todos if o["linha"] not in conhecidas]
+print(f"\n{len(soltos)} ônibus sem linha reconhecida:")
+for o in soltos:
+    print(f"  carro {o['carro']}  id={o['linha']!r}  posição {o['lat']:.5f},{o['lon']:.5f}")
