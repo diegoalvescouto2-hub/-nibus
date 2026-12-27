@@ -1093,13 +1093,18 @@ dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;
 #tela-fav nav small{display:block;font-weight:500;color:var(--fraco);margin-top:4px}
 #pts:empty::after{content:"Toque em um ponto da rota e salve."!important}
 #guardar{width:100%;margin-bottom:8px}.cep button{display:block;width:100%;min-height:40px}
+#folha:has(#painel:not([hidden])){max-height:56vh}#folha:has(#painel:not([hidden])) :is(#s,#atalhos){display:none}
+#painel .nome{display:block;font-size:22px;font-weight:800;padding:4px 0}
+#painel .partida{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;text-align:left;border-bottom:1px solid var(--borda)}
+#painel .partida b{background:#ffc400;color:#14213d;border-radius:8px;padding:3px 9px}#painel .partida span{flex:1}
+#painel .partida strong{font-size:26px}#painel .partida:first-of-type strong{font-size:42px}
 </style></head><body>
 <div id="mapa"></div>
 <div id="topo"><div id="letreiro" role="button" tabindex="0" title="Trocar sentido" hidden><b></b></div><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
 <button type="button" id="x" aria-label="Limpar busca" hidden>✕</button><button type="button" id="fav" aria-label="Favoritar linha">☆</button><button type="submit" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></svg></button><button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></form>
 <div id="menubox" hidden><button type="button" id="tr" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 3h8v18H8zM12 7h.01M12 12h.01M12 17h.01"/></svg>Trânsito</button><button type="button" id="mp"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg>Estilo do mapa</button><button type="button" id="ajuda"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4 3q-1 .5-1 2M12 18h.01"/></svg>Ajuda</button></div><nav id="favs" aria-label="Linhas favoritas"></nav><nav id="dirs"></nav><nav id="estilos" hidden></nav><p id="lenda" role="status" hidden></p></div>
 <div id="fabs"><button type="button" id="redor" aria-label="Ônibus ao meu redor" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 17V6q0-3 7-3t7 3v11zM5 11h14M8 17v3M16 17v3M8 14h1M15 14h1"/></svg></button><button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
-<div id="folha"><button type="button" id="puxa" aria-label="Mudar a altura do painel"></button><div id="atalhos"></div><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><button type="button" id="embarcar" hidden>Estou nesse ônibus</button><div id="bordo" aria-live="polite" hidden></div><button type="button" id="mais">Mais detalhes</button><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">Renomear</button><button type="button" id="todas">Todas as linhas</button></div></div>
+<div id="folha"><button type="button" id="puxa" aria-label="Mudar a altura do painel"></button><div id="atalhos"></div><div id="painel" hidden></div><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><button type="button" id="embarcar" hidden>Estou nesse ônibus</button><div id="bordo" aria-live="polite" hidden></div><button type="button" id="mais">Mais detalhes</button><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">Renomear</button><button type="button" id="todas">Todas as linhas</button></div></div>
 <section id="tela" hidden><h1 id="titulo"></h1>
 <div id="ir" hidden><form id="onde"><input id="q" placeholder="Lugar, restaurante ou endereço" aria-label="Destino" enterkeyhint="search"><button type="submit">Buscar</button></form>
 <button type="button" id="no-mapa">Marcar destino no mapa</button><div id="dsalvos" class="destinos"></div><button type="button" id="favd" hidden></button></div>
@@ -1677,7 +1682,7 @@ function letreiro(){
 }
 function atalhos(){
   const c=$('atalhos'),chave=linha?'':JSON.stringify([pts,dests]);
-  if(c.dataset.k===chave)return;c.dataset.k=chave;c.replaceChildren();if(linha)return;
+  if(c.dataset.k===chave)return;c.dataset.k=chave;c.replaceChildren();painel();if(linha)return;
   lugares().forEach(g=>botao(c,g[0].apelido,false,()=>verFavorito(g)));
   dests.forEach(x=>botao(c,'Ir: '+x.apelido,false,()=>irPara(x)));
 }
@@ -1757,6 +1762,30 @@ async function verFavorito(g){
     verPonto(x.id);
   }catch(e){tela('ponto',x.apelido,'Não achei este ponto agora. Tente de novo.')}
 }
+// painel de partidas: todas as linhas do ponto favorito, já na tela inicial
+let painelN=null,painelVez=0;
+async function painel(){
+  const e=$('painel'),v=++painelVez;
+  if(linha||!pts.length){e.hidden=true;return}
+  // o ponto escolhido; sem escolha, o mais perto de você
+  const x=pts[painelN]||(eu?pts.reduce((a,b)=>mapa.distance(eu,[b.lat,b.lon])<mapa.distance(eu,[a.lat,a.lon])?b:a):pts[0]);
+  const titulo=el('button',x.apelido+(pts.length>1?' ▾':''));titulo.className='nome';
+  titulo.onclick=()=>{painelN=(pts.indexOf(x)+1)%pts.length;painel()};
+  if(e.dataset.p!==x.apelido){e.dataset.p=x.apelido;e.replaceChildren(titulo,el('small','Buscando chegadas…'))}
+  e.hidden=false;
+  try{
+    if(!x.id){const p=await paradaEm(x.lat,x.lon);if(!p)throw 0;x.id=p.id;gravar();return}
+    const d=await pedir('/ponto?id='+encodeURIComponent(x.id)+filtro());if(v!==painelVez||linha)return;
+    e.replaceChildren(titulo);
+    if(!d.gps)e.append(el('small','GPS indisponível agora.'));
+    for(const l of d.linhas){
+      const b=el('button');b.className='partida';
+      b.append(el('b',l.linha),el('span',l.destino),el('strong',l.min.length?(l.min[0]<1?'Já':l.min[0]+'′'):'–'));
+      b.onclick=()=>buscar(l.linha,{sentido:l.sentido,lat:d.lat,lon:d.lon});e.append(b);
+    }
+  }catch(err){if(v===painelVez)e.replaceChildren(titulo,el('small','Não consegui buscar as chegadas.'))}
+}
+setInterval(()=>{if(!document.hidden&&!linha)painel()},20000);
 // a rota se desenha depois da busca ou da troca de sentido
 let rotaVista='';const rotaBase=desenharRota;
 desenharRota=()=>{rotaBase();const k=linha+sentido+Object.keys(formas);if(k===rotaVista||parado())return;rotaVista=k;
