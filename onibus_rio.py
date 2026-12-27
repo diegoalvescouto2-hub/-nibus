@@ -1423,6 +1423,20 @@ if(!visto)abrirTour();
 </script></body></html>"""
 
 
+def diagnostico(linha):
+    """Texto para descobrir por que um ônibus não aparece."""
+    todos = posicoes()
+    achados = [detalhar(o) for o in todos if o["linha"] == linha]
+    saida = [f"{len(achados)} ônibus da linha {linha} no feed:"]
+    saida += [f"  carro {o['carro']}  sentido={o['sentido']}  GPS há {(time.time()-o['hora'])/60:.1f} min"
+              for o in achados]
+    conhecidas = set(rotas.values())
+    soltos = [o for o in todos if o["linha"] not in conhecidas]
+    saida.append(f"\n{len(soltos)} ônibus sem linha reconhecida:")
+    saida += [f"  carro {o['carro']}  id={o['linha']!r}  posição {o['lat']:.5f},{o['lon']:.5f}" for o in soltos]
+    return "\n".join(saida)
+
+
 class App(BaseHTTPRequestHandler):
     def responder(self, status, tipo, corpo):
         if isinstance(corpo, str):
@@ -1441,6 +1455,11 @@ class App(BaseHTTPRequestHandler):
             return self.responder(200, "application/manifest+json", json.dumps(MANIFESTO))
         if url.path in ("/icone-192.png", "/icone-512.png"):
             return self.responder(200, "image/png", icone(int(url.path[7:10])))
+        if url.path == "/diagnostico":
+            try:
+                return self.responder(200, "text/plain", diagnostico(linha or "448"))
+            except Exception as e:
+                return self.responder(502, "text/plain", f"Erro ao consultar o GPS: {e}")
         if url.path == "/transito":
             return self.responder(200, "application/json", json.dumps(ver_transito()))
         if url.path == "/trajeto":
