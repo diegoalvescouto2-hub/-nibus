@@ -580,6 +580,90 @@ def trecho(s, m1, m2):
     return [em(m1)] + [p for p, m in zip(t, ac) if m1 < m < m2] + [em(m2)]
 
 
+def montar(origem, destino, escolhidas, perto=1000, baldeio=400):
+    """Trajeto com as linhas que a pessoa escolheu, na ordem; calcula onde trocar."""
+    for n in escolhidas:
+        if n not in linhas:
+            return {"erro": f"Não tenho o trajeto da linha {n}."}
+    PESO = 5  # 1 m a pé pesa como 5 m de ônibus
+
+    def pos(p):
+        return (p["lat"], p["lon"])
+
+    def celula(p):
+        return int(p["lat"] // .004), int(p["lon"] // .0044)
+
+    # quem pode embarcar em cada parada da 1ª linha: (custo, anterior)
+    entradas = {}
+    for sen, forma in linhas[escolhidas[0]].items():
+        for j, p in enumerate(forma["paradas"]):
+            d = metros(origem, pos(p))
+            if d <= perto:
+                entradas[sen, j] = (PESO * d, None)
+    etapas = []
+    for i, n in enumerate(escolhidas):
+        saidas = {}  # (sentido, parada de descida) -> (custo, parada de subida)
+        fator = .9 + .02 * i  # no empate, segue mais tempo na linha anterior
+        for sen, forma in linhas[n].items():
+            melhor = None
+            for j, p in sorted(enumerate(forma["paradas"]), key=lambda x: x[1]["m"]):
+                if melhor:
+                    saidas[sen, j] = (melhor[0] + fator * p["m"], melhor[1])
+                e = entradas.get((sen, j))
+                if e and (not melhor or e[0] - fator * p["m"] < melhor[0]):
+                    melhor = (e[0] - fator * p["m"], j)
+        etapas.append((entradas, saidas))
+        if not saidas:
+            return {"erro": f"Não consegui embarcar na linha {n} a partir do trecho anterior."}
+        if i + 1 == len(escolhidas):
+            break
+        grade = {}
+        for (sen, j), (c, _) in saidas.items():
+            p = linhas[n][sen]["paradas"][j]
+            grade.setdefault(celula(p), []).append((c, sen, j, p))
+        entradas = {}
+        for sen, forma in linhas[escolhidas[i + 1]].items():
+            for j, p in enumerate(forma["paradas"]):
+                a, b = celula(p)
+                opcoes = []
+                for da in (-1, 0, 1):
+                    for db in (-1, 0, 1):
+                        for c, s0, j0, x in grade.get((a + da, b + db), []):
+                            d = metros(pos(x), pos(p))
+                            if d <= baldeio:
+                                opcoes.append((c + PESO * d, (s0, j0)))
+                if opcoes:
+                    entradas[sen, j] = min(opcoes)
+        if not entradas:
+            return {"erro": f"As linhas {n} e {escolhidas[i + 1]} não se encontram (até {baldeio} m)."}
+    fins = []
+    for (sen, j), (c, _) in etapas[-1][1].items():
+        d = metros(destino, pos(linhas[escolhidas[-1]][sen]["paradas"][j]))
+        if d <= perto:
+            fins.append((c + PESO * d, sen, j))
+    if not fins:
+        return {"erro": f"A linha {escolhidas[-1]} não chega a até {perto} m do destino."}
+    _, sen, j = min(fins)
+    pernas, atual = [], (sen, j)
+    for i in range(len(escolhidas) - 1, -1, -1):
+        entradas, saidas = etapas[i]
+        sen, fim = atual
+        ini = saidas[atual][1]
+        forma = linhas[escolhidas[i]][sen]
+        a, b = forma["paradas"][ini], forma["paradas"][fim]
+        pernas.append({"linha": escolhidas[i], "sentido": sen, "destino": forma["nome"],
+                       "sobe": {k: a[k] for k in ("nome", "lat", "lon")},
+                       "desce": {k: b[k] for k in ("nome", "lat", "lon")},
+                       "trecho": trecho(forma, a["m"], b["m"]), "viagem": round(b["m"] - a["m"])})
+        atual = entradas[sen, ini][1]
+    pernas.reverse()
+    antes = origem
+    for x in pernas:
+        x["ape"] = round(metros(antes, pos(x["sobe"])))
+        antes = pos(x["desce"])
+    return {"pernas": pernas, "depois": round(metros(antes, destino))}
+
+
 def como_chegar(origem, destino, raio=700, fora=()):
     """Linhas diretas: embarca perto da origem e desce, mais adiante, perto do destino."""
     def por_linha(lugar):
@@ -1351,7 +1435,29 @@ async function verPonto(id,atualizando){
     d.linhas.forEach(x=>item(`→ ${x.destino}`,tempo(x.min),()=>buscar(x.linha,{sentido:x.sentido,lat:d.lat,lon:d.lon}),[x.linha]));
   }catch(e){if(v===vez)$('aviso').textContent='Não consegui atualizar este ponto.'}
 }
+const camadaMeu=L.layerGroup().addTo(mapa);
+async function meuCaminho(p){
+  let antes='';try{antes=localStorage.getItem('meuCaminho')||''}catch(e){}
+  const t=prompt('Quais linhas, na ordem? Separe por vírgula.',antes);
+  if(!t||!t.trim())return;
+  try{localStorage.setItem('meuCaminho',t)}catch(e){}
+  const v=tela('ir','Meu caminho','Montando…');
+  try{const d=await pedir(`/montar?lat=${p[0]}&lon=${p[1]}&dlat=${destino[0]}&dlon=${destino[1]}&linhas=`+encodeURIComponent(t));if(v!==vez)return;
+    $('aviso').textContent=d.erro||'Toque em uma etapa para ver os ônibus da linha. Caminhadas em linha reta.';
+    if(!d.erro){
+      camadaMeu.clearLayers();
+      d.pernas.forEach((x,i)=>{
+        L.polyline(x.trecho,{color:['#1565c0','#e65100','#2e7d32','#6a1b9a','#c62828'][i],weight:6}).addTo(camadaMeu);
+        item(`${i+1}º: linha ${x.linha} → ${x.destino}`,`Ande ${dist(x.ape)} até ${x.sobe.nome}. Desça em ${x.desce.nome} (${dist(x.viagem)} de ônibus).`,
+          ()=>{camadaMeu.clearLayers();buscar(x.linha,{sentido:x.sentido,lat:x.sobe.lat,lon:x.sobe.lon})});
+      });
+      item(`Depois, ande ${dist(d.depois)} até o destino`,'Toque para ver o caminho no mapa',()=>{aba('mapa');mapa.fitBounds(d.pernas.flatMap(x=>x.trecho),{padding:[40,40]})});
+    }
+    item('✏️ Trocar as linhas','',()=>meuCaminho(p));item('Voltar às sugestões','',()=>calcular());
+  }catch(e){if(v===vez)$('aviso').textContent='Não consegui montar. Tente de novo.'}
+}
 async function calcular(baldear){
+  camadaMeu.clearLayers();
   baldear=baldear===true;
   const v=tela('ir','Como chegar',baldear?'Procurando com baldeação…':'Procurando linhas diretas…');
   menus();
@@ -1373,6 +1479,7 @@ async function calcular(baldear){
         ()=>{
           if(marcaD){marcaD.remove();marcaD=null}
           buscar(o.linha,{sentido:o.sentido,lat:o.sobe.lat,lon:o.sobe.lon,plano:{...o,de:p,para:destino}})},b?[o.linha,b.linha]:[o.linha])});
+    item('✏️ Escolher minhas linhas','Ex.: 10, 319, 448',()=>meuCaminho(p));
     if(!baldear)item('🔁 Ver opções com baldeação','',()=>calcular(true));
     else item('Ver linhas diretas','',()=>calcular());
     item('Mudar de onde saio','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));
@@ -1633,7 +1740,7 @@ class App(BaseHTTPRequestHandler):
             return self.responder(200, "application/json", json.dumps(
                 {"visto": visto.get(linha), "desde": INICIO, "intervalo": minutos, "passagens": n}))
         fora = caras if q.get("sem") == "1" else ()
-        if url.path in ("/perto", "/ponto", "/ir", "/local", "/cep"):
+        if url.path in ("/perto", "/ponto", "/ir", "/local", "/cep", "/montar"):
             try:
                 if url.path == "/local":
                     dados = procurar_local(q["q"], (float(q["lat"]), float(q["lon"])) if "lat" in q and "lon" in q else None)
@@ -1641,6 +1748,11 @@ class App(BaseHTTPRequestHandler):
                     dados = cep_do_local(float(q["lat"]), float(q["lon"]))
                 elif not pontos_idx:
                     return self.responder(503, "application/json", "null")
+                elif url.path == "/montar":
+                    nomes = re.findall(r"[A-Z0-9]+", q["linhas"].upper())[:5]
+                    if not nomes:
+                        raise ValueError("sem linhas")
+                    dados = montar((float(q["lat"]), float(q["lon"])), (float(q["dlat"]), float(q["dlon"])), nomes)
                 elif url.path == "/perto":
                     dados = perto((float(q["lat"]), float(q["lon"])), fora)
                 elif url.path == "/ponto":
