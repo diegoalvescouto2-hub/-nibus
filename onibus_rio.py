@@ -315,9 +315,25 @@ def converter(x, fonte, agora):
         sentido = str(x.get("sentido"))
         return {"linha": linha, "carro": carro, "lat": lat, "lon": lon, "hora": int(hora),
                 "vel": round(numero("velocidade") or 0), "rumo": numero("direcao"),
-                "sentido": sentido if sentido in ("0", "1") else None}
+                "sentido": {"0": "0", "1": "1", "I": "0", "V": "1"}.get(sentido.upper())}
     except (KeyError, TypeError, ValueError, AttributeError):
         return None
+
+
+def ler_paginas(url, params):
+    """Segue o cursor até a última página."""
+    registros, cursor = [], None
+    for _ in range(20):
+        r = requests.get(url, params=dict(params, cursor=cursor) if cursor else params, timeout=10)
+        r.raise_for_status()
+        dados = r.json()
+        if not isinstance(dados, dict):
+            return registros + dados
+        registros += dados.get("data") or dados.get("veiculos") or dados.get("registros") or []
+        cursor = dados.get("next_cursor")
+        if not cursor:
+            break
+    return registros
 
 
 def buscar_extras():
@@ -325,11 +341,12 @@ def buscar_extras():
     iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for fonte, url, ini, fim in EXTRAS:
         try:
-            r = requests.get(url, params={ini: iso(agora - 180), fim: iso(agora)}, timeout=10)
-            r.raise_for_status()
-            dados = r.json()
-            if isinstance(dados, dict):
-                dados = dados.get("data") or dados.get("registros") or []
+            if fonte == "gps2":  # entrega um minuto por consulta: pede o atual e os 2 anteriores
+                dados = []
+                for n in range(3):
+                    dados += ler_paginas(url, {"limit": 5000, "minuto_utc": iso((agora // 60 - n) * 60)})
+            else:
+                dados = ler_paginas(url, {ini: iso(agora - 180), fim: iso(agora)})
             bons = [o for o in (converter(x, fonte, agora) for x in dados) if o]
             situacao_extras[fonte] = f"{len(dados)} registros, {len(bons)} aproveitados"
             saida.extend(bons)
