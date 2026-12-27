@@ -7,6 +7,7 @@ import csv, io, json, math, os, struct, threading, time, unicodedata, zipfile, z
 from collections import Counter, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
+import re
 import requests
 from google.transit import gtfs_realtime_pb2
 
@@ -316,7 +317,11 @@ def posicoes():
             rid = v.trip.route_id
             if rid not in rotas:  # id ausente ou desconhecido: usa o da viagem
                 rid = rid_viagem or rid
-            o = {"linha": rotas.get(rid, rid).upper(), "carro": v.vehicle.label or v.vehicle.id,
+            nome = rotas.get(rid)
+            if not nome:  # código fora da lista, ex.: O0874AAA0A -> 874
+                achou = re.fullmatch(r"O0(\d{3}|LECD\d+)AAA0A", rid)
+                nome = achou.group(1) if achou else rid
+            o = {"linha": nome.upper(), "carro": v.vehicle.label or v.vehicle.id,
                  "lat": v.position.latitude, "lon": v.position.longitude,
                  "vel": round(v.position.speed), "hora": v.timestamp, "sentido": sentido,
                  "rumo": v.position.bearing if v.position.HasField("bearing") else None}
@@ -1423,7 +1428,7 @@ if(!visto)abrirTour();
 </script></body></html>"""
 
 
-def diagnostico(linha):
+def diagnostico(linha, carro=""):
     """Texto para descobrir por que um ônibus não aparece."""
     todos = posicoes()
     achados = [detalhar(o) for o in todos if o["linha"] == linha]
@@ -1434,6 +1439,10 @@ def diagnostico(linha):
     soltos = [o for o in todos if o["linha"] not in conhecidas]
     saida.append(f"\n{len(soltos)} ônibus sem linha reconhecida:")
     saida += [f"  carro {o['carro']}  id={o['linha']!r}  posição {o['lat']:.5f},{o['lon']:.5f}" for o in soltos]
+    if carro:
+        iguais = [o for o in todos if carro.upper() in o["carro"].upper()]
+        saida.append(f"\nBusca pelo carro {carro}: {len(iguais)} resultado(s)")
+        saida += [f"  carro {o['carro']}  linha={o['linha']}  GPS há {(time.time()-o['hora'])/60:.1f} min" for o in iguais]
     return "\n".join(saida)
 
 
@@ -1457,7 +1466,7 @@ class App(BaseHTTPRequestHandler):
             return self.responder(200, "image/png", icone(int(url.path[7:10])))
         if url.path == "/diagnostico":
             try:
-                return self.responder(200, "text/plain", diagnostico(linha or "448"))
+                return self.responder(200, "text/plain", diagnostico(linha or "448", parse_qs(url.query).get("carro", [""])[0].strip()))
             except Exception as e:
                 return self.responder(502, "text/plain", f"Erro ao consultar o GPS: {e}")
         if url.path == "/transito":
