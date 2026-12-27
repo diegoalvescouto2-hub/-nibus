@@ -8,6 +8,7 @@ from collections import Counter, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
 import re
+from datetime import datetime, timezone
 import requests
 from google.transit import gtfs_realtime_pb2
 
@@ -285,6 +286,59 @@ def carregar_linhas():
         print("Aviso: não consegui montar os trajetos:", e)
 
 
+# fontes extras de GPS, para pegar ônibus que faltam no feed principal
+EXTRAS = (  # nome, endereço, parâmetros de início e fim
+    ("gps2", "https://its.mobilidade.rio/v1/geolocalizacao/veiculos", "datetime_inicio", "datetime_fim"),
+    ("conecta", "https://dados.mobilidade.rio/sppo/conecta/gps", "dataInicial", "dataFinal"),
+)
+situacao_extras = {}  # nome -> texto para o diagnóstico
+
+
+def converter(x, fonte, agora):
+    """Registro JSON -> ônibus no formato do app, ou None se não servir."""
+    try:
+        t = datetime.fromisoformat(str(x["datetime"]).replace("Z", "+00:00"))
+        hora = (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp()
+        # a Conecta manda horário de Brasília marcado como se fosse UTC
+        if fonte == "conecta" and hora + 10800 <= agora + 120:
+            hora += 10800
+        lat = float(str(x["latitude"]).replace(",", "."))
+        lon = float(str(x["longitude"]).replace(",", "."))
+        linha, carro = str(x.get("servico") or "").strip().upper(), str(x.get("id_veiculo") or "").strip()
+        if not linha or not carro or not -300 < agora - hora < 300:
+            return None
+        def numero(k):
+            try:
+                return float(str(x.get(k)).replace(",", "."))
+            except ValueError:
+                return None
+        sentido = str(x.get("sentido"))
+        return {"linha": linha, "carro": carro, "lat": lat, "lon": lon, "hora": int(hora),
+                "vel": round(numero("velocidade") or 0), "rumo": numero("direcao"),
+                "sentido": sentido if sentido in ("0", "1") else None}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def buscar_extras():
+    agora, saida = time.time(), []
+    iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for fonte, url, ini, fim in EXTRAS:
+        try:
+            r = requests.get(url, params={ini: iso(agora - 180), fim: iso(agora)}, timeout=10)
+            r.raise_for_status()
+            dados = r.json()
+            if isinstance(dados, dict):
+                dados = dados.get("data") or dados.get("registros") or []
+            bons = [o for o in (converter(x, fonte, agora) for x in dados) if o]
+            situacao_extras[fonte] = f"{len(dados)} registros, {len(bons)} aproveitados"
+            saida.extend(bons)
+        except Exception as e:
+            situacao_extras[fonte] = f"erro: {e}"
+            print("Erro na fonte extra", fonte, e)
+    return saida
+
+
 def posicoes():
     with trava:  # no máximo uma consulta à Prefeitura a cada 20 s
         if time.time() - cache["t"] < 20:
@@ -306,7 +360,7 @@ def posicoes():
                 entidades.extend((e, "/brt/" in url) for e in itens)
         if len(erros) == len(FEEDS) and not entidades:
             raise erros[0]
-        lista = []
+        lista, brutos = [], []
         for e, brt in entidades:
             if not e.HasField("vehicle"):
                 continue
@@ -325,6 +379,16 @@ def posicoes():
                  "lat": v.position.latitude, "lon": v.position.longitude,
                  "vel": round(v.position.speed), "hora": v.timestamp, "sentido": sentido,
                  "rumo": v.position.bearing if v.position.HasField("bearing") else None}
+            brutos.append((o, brt))
+        # junta as fontes: para cada carro, vale a posição mais recente
+        por_carro = {o["carro"]: (o, brt) for o, brt in brutos}
+        for o in buscar_extras():
+            atual = por_carro.get(o["carro"])
+            if not atual or o["hora"] > atual[0]["hora"]:
+                if atual and atual[0]["linha"] == o["linha"] and o["sentido"] is None:
+                    o["sentido"] = atual[0]["sentido"]
+                por_carro[o["carro"]] = (o, atual[1] if atual else False)
+        for o, brt in por_carro.values():
             if brt:
                 linhas_brt.add(o["linha"])
             h = historico.setdefault(o["carro"], deque(maxlen=16))
@@ -1443,6 +1507,8 @@ def diagnostico(linha, carro=""):
         iguais = [o for o in todos if carro.upper() in o["carro"].upper()]
         saida.append(f"\nBusca pelo carro {carro}: {len(iguais)} resultado(s)")
         saida += [f"  carro {o['carro']}  linha={o['linha']}  GPS há {(time.time()-o['hora'])/60:.1f} min" for o in iguais]
+    saida.append("\nFontes extras:")
+    saida += [f"  {n}: {t}" for n, t in situacao_extras.items()]
     return "\n".join(saida)
 
 
