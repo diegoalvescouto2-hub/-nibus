@@ -357,8 +357,8 @@ def buscar_extras():
 
 
 def posicoes():
-    with trava:  # no máximo uma consulta à Prefeitura a cada 20 s
-        if time.time() - cache["t"] < 20:
+    with trava:  # no máximo uma consulta à Prefeitura a cada 10 s
+        if time.time() - cache["t"] < 10:
             return cache["onibus"]
         entidades, erros = [], []
         for url in FEEDS:  # se um dos feeds falhar, mostra o outro
@@ -412,7 +412,7 @@ def posicoes():
             if h and (h[-1][3] != o["linha"] or o["hora"] - h[-1][0] > 600):
                 h.clear()
                 sentidos.pop(o["carro"], None)
-            if not h or o["hora"] > h[-1][0]:
+            if not h or o["hora"] >= h[-1][0] + 15:  # histórico espaçado para medir o trânsito
                 if h and not brt:
                     medir(o["linha"], o["carro"], h[-1][:3], (o["hora"], o["lat"], o["lon"]))
                 h.append((o["hora"], o["lat"], o["lon"], o["linha"]))
@@ -1245,8 +1245,8 @@ function bordo(){
   const idade=o?Math.round((Date.now()/1000-o.hora)/60):null;
   info.textContent=usaMeu?'Acompanhando pelo GPS do seu celular.':!pos?'Sem posição confiável agora. Mostrando a última.':`Pelo GPS do ônibus, há ${idade} min.`;
   const faltam=f.paradas.filter(p=>p.m>noBus.m+30);
-  ul.replaceChildren(...faltam.slice(0,3).map((p,i)=>el('li',(i?'':'Próximo: ')+p.nome)));
-  if(!faltam.length)ul.append(el('li','Fim da linha.'));
+  const proximas=faltam.length?faltam.slice(0,3).map((p,i)=>(i?'':'Próximo: ')+p.nome):['Fim da linha.'];
+  if([...ul.children].map(x=>x.textContent).join('|')!==proximas.join('|'))ul.replaceChildren(...proximas.map(x=>el('li',x)));
   const d=noBus.destino;if(!d){c.className='';return}
   const resta=d.m-noBus.m,n=faltam.filter(p=>p.m<=d.m).length;
   const chegando=n<=2||resta<400;
@@ -1378,7 +1378,7 @@ async function pedir(u){const r=await fetch(u);if(!r.ok)throw 0;return r.json()}
 async function atualizar(){
   if(!linha)return;const pedida=linha;
   try{const d=await pedir('/api?linha='+encodeURIComponent(pedida));if(pedida!==linha)return;onibus=d;recebido=true;desenhar();situacao()}
-  catch(e){$('s').textContent='Não consegui buscar os dados. Tento de novo em 20 s.'}
+  catch(e){$('s').textContent='Não consegui buscar os dados. Tento de novo em 10 s.'}
 }
 function aba(n){
   vez++;vendo='';marcando='';
@@ -1430,8 +1430,13 @@ async function verPonto(id,atualizando){
   const v=vez;
   try{const d=await pedir('/ponto?id='+encodeURIComponent(id)+filtro());if(v!==vez)return;
     if(!d)throw 0;
-    $('titulo').textContent=d.nome;$('lista').replaceChildren();
+    $('titulo').textContent=d.nome;
     $('aviso').textContent=d.gps?'Previsões estimadas pelo GPS.':'GPS indisponível agora. Linhas deste ponto:';
+    // se as linhas são as mesmas, troca só os minutos, sem recriar os cards
+    const chave=JSON.stringify(d.linhas.map(x=>[x.linha,x.destino,x.sentido])),cards=$('lista').children;
+    if(atualizando&&$('lista').dataset.chave===chave&&cards.length===d.linhas.length){
+      d.linhas.forEach((x,i)=>{const s=cards[i].querySelector('small'),t=tempo(x.min);if(s.textContent!==t)s.textContent=t});return}
+    $('lista').replaceChildren();$('lista').dataset.chave=chave;
     d.linhas.forEach(x=>item(`→ ${x.destino}`,tempo(x.min),()=>buscar(x.linha,{sentido:x.sentido,lat:d.lat,lon:d.lon}),[x.linha]));
   }catch(e){if(v===vez)$('aviso').textContent='Não consegui atualizar este ponto.'}
 }
@@ -1611,7 +1616,7 @@ $('tr').onclick=()=>{
   if(ligar){$('lenda').textContent='Carregando trânsito…';verTransito()}
 };
 setInterval(verTransito,30000);
-usar(estilo);menus();setInterval(atualizar,20000);
+usar(estilo);menus();setInterval(atualizar,10000);
 const camadaRedor=L.layerGroup().addTo(mapa);let redor=false,vezRedor=0;
 async function verRedor(){
   if(!redor||document.hidden)return;
