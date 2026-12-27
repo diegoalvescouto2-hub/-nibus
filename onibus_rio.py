@@ -1078,13 +1078,18 @@ dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;
 #renomear::before{-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M4 20l4-1L20 7l-3-3L5 16z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M4 20l4-1L20 7l-3-3L5 16z'/%3E%3C/svg%3E") center/contain no-repeat}
 #todas::before{-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M6 22V3h12v8H6'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M6 22V3h12v8H6'/%3E%3C/svg%3E") center/contain no-repeat}
 #no-mapa::before{-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M12 22s7-7 7-13a7 7 0 0 0-14 0c0 6 7 13 7 13z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M12 22s7-7 7-13a7 7 0 0 0-14 0c0 6 7 13 7 13z'/%3E%3C/svg%3E") center/contain no-repeat}
+#topo.escolhido:not(.abrir) #dirs{display:none}#letreiro{cursor:pointer}
+#folha:not(.tudo) #s span:nth-child(n+2),#folha:not(.tudo):has(.chegadas) #s,#folha:not(.tudo) #acoes{display:none}
+#mais{display:none;width:100%;min-height:36px;margin-top:4px;color:var(--fraco)}#folha:has(#prev:not([hidden])) #mais{display:block}
+.chegadas{margin-top:6px}.chegadas div{padding:6px}.chegadas div:first-child{display:flex;align-items:baseline;justify-content:center;gap:10px}.chegadas div:first-child b{font-size:38px}
+#embarcar{margin-top:6px}.leaflet-control-attribution{font-size:9px}
 </style></head><body>
 <div id="mapa"></div>
-<div id="topo"><div id="letreiro" role="status" hidden><b></b></div><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
+<div id="topo"><div id="letreiro" role="button" tabindex="0" title="Trocar sentido" hidden><b></b></div><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
 <button type="button" id="x" aria-label="Limpar busca" hidden>✕</button><button type="button" id="fav" aria-label="Favoritar linha">☆</button><button type="submit" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></svg></button><button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></form>
 <div id="menubox" hidden><button type="button" id="tr" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 3h8v18H8zM12 7h.01M12 12h.01M12 17h.01"/></svg>Trânsito</button><button type="button" id="mp"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg>Estilo do mapa</button><button type="button" id="ajuda"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4 3q-1 .5-1 2M12 18h.01"/></svg>Ajuda</button></div><nav id="dirs"></nav><nav id="estilos" hidden></nav><p id="lenda" role="status" hidden></p></div>
 <div id="fabs"><button type="button" id="redor" aria-label="Ônibus ao meu redor" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 17V6q0-3 7-3t7 3v11zM5 11h14M8 17v3M16 17v3M8 14h1M15 14h1"/></svg></button><button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
-<div id="folha"><button type="button" id="puxa" aria-label="Mudar a altura do painel"></button><div id="atalhos"></div><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><button type="button" id="embarcar" hidden>Estou nesse ônibus</button><div id="bordo" aria-live="polite" hidden></div><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">Renomear</button><button type="button" id="todas">Todas as linhas</button></div></div>
+<div id="folha"><button type="button" id="puxa" aria-label="Mudar a altura do painel"></button><div id="atalhos"></div><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><button type="button" id="embarcar" hidden>Estou nesse ônibus</button><div id="bordo" aria-live="polite" hidden></div><button type="button" id="mais">Mais detalhes</button><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">Renomear</button><button type="button" id="todas">Todas as linhas</button></div></div>
 <section id="tela" hidden><h1 id="titulo"></h1>
 <div id="ir" hidden><form id="onde"><input id="q" placeholder="Lugar, restaurante ou endereço" aria-label="Destino" enterkeyhint="search"><button type="submit">Buscar</button></form>
 <button type="button" id="no-mapa">Marcar destino no mapa</button><div id="dsalvos" class="destinos"></div><button type="button" id="favd" hidden></button></div>
@@ -1643,8 +1648,9 @@ setInterval(verTransito,30000);
 // ---- letreiro, atalhos, painel e animações ----
 const parado=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
 function letreiro(){
-  const e=$('letreiro'),f=formas&&formas[sentido],t=linha?linha+' → '+(f?f.nome:'Todos'):'';
-  e.hidden=!t;const b=e.firstChild;if(b.textContent===t)return;b.textContent=t;
+  const e=$('letreiro'),f=formas&&formas[sentido],t=linha?linha+' → '+(f?f.nome+' ▾':'Todos'):'';
+  $('topo').classList.toggle('escolhido',!!f);
+  e.hidden=!t;const b=e.firstChild;if(b.textContent===t)return;b.textContent=t;$('topo').classList.remove('abrir');
   if(t&&!parado())b.animate([{transform:'translateY(110%)'},{transform:'none'}],{duration:450,easing:'steps(9)'});
 }
 function atalhos(){
@@ -1681,7 +1687,7 @@ $('menubox').addEventListener('click',fecharMenu);mapa.on('click',fecharMenu);
 $('x').addEventListener('click',()=>setTimeout(()=>{letreiro();atalhos()}));
 // painel com três alturas: recolhido, normal e alto
 let nivel=1,y0=null,h0=0,arrastou=false;
-function altura(n){nivel=n;const f=$('folha').style;f.height=n===0?'64px':n===2?'70vh':'';f.maxHeight=n===2?'70vh':''}
+function altura(n){nivel=n;$('folha').classList.toggle('tudo',n===2);$('mais').textContent=n===2?'Menos detalhes':'Mais detalhes';const f=$('folha').style;f.height=n===0?'64px':n===2?'70vh':'';f.maxHeight=n===2?'70vh':''}
 const puxa=$('puxa');
 puxa.onpointerdown=e=>{y0=e.clientY;h0=$('folha').offsetHeight;arrastou=false;puxa.setPointerCapture(e.pointerId)};
 puxa.onpointermove=e=>{if(y0===null)return;if(Math.abs(e.clientY-y0)>8)arrastou=true;
@@ -1689,6 +1695,9 @@ puxa.onpointermove=e=>{if(y0===null)return;if(Math.abs(e.clientY-y0)>8)arrastou=
 puxa.onpointerup=puxa.onpointercancel=()=>{if(y0===null)return;y0=null;if(!arrastou)return;$('folha').style.transition='';
   const h=$('folha').offsetHeight;altura(h<innerHeight*.22?0:h>innerHeight*.55?2:1)};
 puxa.onclick=()=>{if(!arrastou)altura((nivel+1)%3);arrastou=false};
+$('mais').onclick=()=>altura(nivel===2?1:2);
+$('letreiro').onclick=()=>$('topo').classList.toggle('abrir');
+$('letreiro').onkeydown=e=>{if(e.key==='Enter')$('letreiro').click()};
 // a rota se desenha depois da busca ou da troca de sentido
 let rotaVista='';const rotaBase=desenharRota;
 desenharRota=()=>{rotaBase();const k=linha+sentido+Object.keys(formas);if(k===rotaVista||parado())return;rotaVista=k;
