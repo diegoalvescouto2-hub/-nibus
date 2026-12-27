@@ -466,6 +466,17 @@ def intervalo(linha, sentido, m=None):
     return round(meio / 60), len(passagens)
 
 
+def ao_redor(lat, lon, raio=1000):
+    """Ônibus de todas as linhas a até `raio` metros, do mais perto ao mais longe."""
+    achados = []
+    for o in posicoes():
+        if time.time() - o["hora"] < 180:
+            d = metros((lat, lon), (o["lat"], o["lon"]))
+            if d <= raio:
+                achados.append(dict(o, dist=round(d)))
+    return sorted(achados, key=lambda o: o["dist"])[:150]
+
+
 def detalhar(o):
     """Completa sentido, rumo, posição no trajeto e velocidade média."""
     o = dict(o, m=None, media=None)
@@ -936,7 +947,7 @@ h2::after{content:"";flex:1;height:1px;background:var(--borda)}
 <button type="button" id="x" aria-label="Limpar busca" hidden>✕</button><button type="button" id="fav" aria-label="Favoritar linha">☆</button><button type="submit" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></svg></button></form>
 <nav id="dirs"></nav><nav id="estilos" hidden></nav><p id="lenda" role="status" hidden></p></div>
 <div id="fabs"><button type="button" id="ajuda" aria-label="Ver tutorial">❔</button><button type="button" id="tr" aria-label="Mostrar trânsito" aria-pressed="false">🚦</button><button type="button" id="mp" aria-label="Estilo do mapa"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg></button>
-<button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
+<button type="button" id="redor" aria-label="Ônibus ao meu redor" aria-pressed="false">🚌</button><button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
 <div id="folha"><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><button type="button" id="embarcar" hidden>🚌 Estou nesse ônibus</button><div id="bordo" aria-live="polite" hidden></div><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">✏️ Renomear</button><button type="button" id="todas">🚏 Todas as linhas</button></div></div>
 <section id="tela" hidden><h1 id="titulo"></h1>
 <div id="ir" hidden><form id="onde"><input id="q" placeholder="Para onde?" aria-label="Destino" enterkeyhint="search"><button type="submit">Buscar</button></form>
@@ -1463,6 +1474,29 @@ $('tr').onclick=()=>{
 };
 setInterval(verTransito,30000);
 usar(estilo);menus();setInterval(atualizar,20000);
+const camadaRedor=L.layerGroup().addTo(mapa);let redor=false,vezRedor=0;
+async function verRedor(){
+  if(!redor||document.hidden)return;
+  const v=++vezRedor,c=eu?L.latLng(eu):mapa.getCenter();
+  try{const d=await pedir('/redor?lat='+c.lat+'&lon='+c.lng);if(!redor||v!==vezRedor)return;
+    camadaRedor.clearLayers();
+    L.circle(c,{radius:1000,weight:1,fillOpacity:.04,interactive:false}).addTo(camadaRedor);
+    for(const o of d){const t=el('b',o.linha);t.style.cssText='display:inline-block;transform:translate(-50%,-50%);background:#14213d;color:#ffc400;border:2px solid #ffc400;border-radius:8px;padding:2px 6px;white-space:nowrap';
+      L.marker([o.lat,o.lon],{icon:L.divIcon({className:'',html:t,iconSize:[0,0]}),title:'Linha '+o.linha+', a '+o.dist+' m'}).addTo(camadaRedor)
+       .on('click',()=>{alternarRedor(false);$('l').value=o.linha;$('f').requestSubmit()});}
+    $('s').textContent=d.length?d.length+' ônibus a até 1 km. Toque em um para ver a linha.':'Nenhum ônibus com GPS a até 1 km.';
+  }catch(e){if(redor&&v===vezRedor)$('s').textContent='Não consegui buscar os ônibus ao redor.'}
+}
+function alternarRedor(liga){
+  redor=liga;$('redor').setAttribute('aria-pressed',liga);$('redor').style.background=liga?'#ffc400':'';
+  camadaRedor.clearLayers();
+  if(!liga){$('s').textContent='';return}
+  aba('mapa');$('s').textContent='Procurando ônibus perto…';
+  if(eu){mapa.setView(eu,15);verRedor()}
+  else localizar().then(p=>{if(!redor)return;mapa.setView(p,15);verRedor()}).catch(()=>{$('s').textContent='Sem sua localização: mostrando em volta do centro do mapa.';verRedor()});
+}
+$('redor').onclick=()=>alternarRedor(!redor);
+setInterval(verRedor,20000);
 // tutorial: [elemento apontado, título, texto]
 const passos=[
   ['f','Busque sua linha','Digite o número (ex.: 474) e toque na lupa para ver os ônibus no mapa. Toque em um ônibus para ver detalhes.'],
@@ -1590,6 +1624,17 @@ class App(BaseHTTPRequestHandler):
             except Exception as e:
                 print("Erro:", e)
                 return self.responder(502, "application/json", "null")
+        if url.path == "/redor":
+            q = parse_qs(url.query)
+            try:
+                lat, lon = float(q["lat"][0]), float(q["lon"][0])
+            except (KeyError, ValueError):
+                return self.responder(400, "application/json", "[]")
+            try:
+                return self.responder(200, "application/json", json.dumps(ao_redor(lat, lon)))
+            except Exception as e:
+                print("Erro em /redor", e)
+                return self.responder(502, "application/json", "[]")
         if url.path != "/api":
             return self.responder(404, "text/plain", "Não encontrado")
         try:
