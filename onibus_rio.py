@@ -1083,11 +1083,20 @@ dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;
 #mais{display:none;width:100%;min-height:36px;margin-top:4px;color:var(--fraco)}#folha:has(#prev:not([hidden])) #mais{display:block}
 .chegadas{margin-top:6px}.chegadas div{padding:6px}.chegadas div:first-child{display:flex;align-items:baseline;justify-content:center;gap:10px}.chegadas div:first-child b{font-size:38px}
 #embarcar{margin-top:6px}.leaflet-control-attribution{font-size:9px}
+#folha:not(.tudo) #acoes.novo:not([hidden]){display:flex}#folha:not(.tudo) #acoes.novo #renomear,#folha:not(.tudo) #acoes.novo #todas{display:none}
+#favs button{flex:none;min-height:36px;padding:4px 16px;background:var(--cartao);border-radius:99px;box-shadow:var(--sombra)}#favs::after{content:none!important}
+#topo:has(#l:not(:placeholder-shown)) #favs{display:none}
+#tela-fav nav .fav-item{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#tela-fav nav .fav-item button:first-child{grid-column:1/-1}
+#tela-fav nav .fav-item button:not(:first-child){padding:8px;border:1px solid var(--borda);font-size:14px;text-align:center;min-height:40px}
+#tela-fav nav .fav-item button:not(:first-child)::after{content:none}
+#tela-fav nav small{display:block;font-weight:500;color:var(--fraco);margin-top:4px}
+#pts:empty::after{content:"Toque em um ponto da rota e salve."!important}
 </style></head><body>
 <div id="mapa"></div>
 <div id="topo"><div id="letreiro" role="button" tabindex="0" title="Trocar sentido" hidden><b></b></div><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
 <button type="button" id="x" aria-label="Limpar busca" hidden>✕</button><button type="button" id="fav" aria-label="Favoritar linha">☆</button><button type="submit" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></svg></button><button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></form>
-<div id="menubox" hidden><button type="button" id="tr" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 3h8v18H8zM12 7h.01M12 12h.01M12 17h.01"/></svg>Trânsito</button><button type="button" id="mp"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg>Estilo do mapa</button><button type="button" id="ajuda"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4 3q-1 .5-1 2M12 18h.01"/></svg>Ajuda</button></div><nav id="dirs"></nav><nav id="estilos" hidden></nav><p id="lenda" role="status" hidden></p></div>
+<div id="menubox" hidden><button type="button" id="tr" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 3h8v18H8zM12 7h.01M12 12h.01M12 17h.01"/></svg>Trânsito</button><button type="button" id="mp"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg>Estilo do mapa</button><button type="button" id="ajuda"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4 3q-1 .5-1 2M12 18h.01"/></svg>Ajuda</button></div><nav id="favs" aria-label="Linhas favoritas"></nav><nav id="dirs"></nav><nav id="estilos" hidden></nav><p id="lenda" role="status" hidden></p></div>
 <div id="fabs"><button type="button" id="redor" aria-label="Ônibus ao meu redor" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 17V6q0-3 7-3t7 3v11zM5 11h14M8 17v3M16 17v3M8 14h1M15 14h1"/></svg></button><button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
 <div id="folha"><button type="button" id="puxa" aria-label="Mudar a altura do painel"></button><div id="atalhos"></div><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><button type="button" id="embarcar" hidden>Estou nesse ônibus</button><div id="bordo" aria-live="polite" hidden></div><button type="button" id="mais">Mais detalhes</button><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">Renomear</button><button type="button" id="todas">Todas as linhas</button></div></div>
 <section id="tela" hidden><h1 id="titulo"></h1>
@@ -1095,7 +1104,7 @@ dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;
 <button type="button" id="no-mapa">Marcar destino no mapa</button><div id="dsalvos" class="destinos"></div><button type="button" id="favd" hidden></button></div>
 <button type="button" id="sem"></button>
 <p id="aviso" role="status"></p><div id="lista"></div></section>
-<section id="tela-fav" hidden><h1>Favoritos</h1><h2>Meus pontos</h2><nav id="pts"></nav><h2>Destinos</h2><nav id="dfav"></nav><h2>Linhas</h2><nav id="favs"></nav></section>
+<section id="tela-fav" hidden><h1>Favoritos</h1><h2>Meus pontos</h2><nav id="pts"></nav><h2>Meus destinos</h2><nav id="dfav"></nav></section>
 <div id="tour" role="dialog" aria-modal="true" aria-labelledby="t-tit" hidden><div id="foco"></div><div id="seta"></div>
 <div id="balao"><b id="t-tit"></b><p id="t-txt" aria-live="polite"></p><nav><button type="button" id="t-sair">Pular</button><small id="t-num"></small><button type="button" id="t-ant">Voltar</button><button type="button" id="t-prox"></button></nav></div></div>
 <div id="abas"><button type="button" id="a-mapa" class="on"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/></svg>Mapa</button>
@@ -1148,9 +1157,7 @@ const camadaPts=L.layerGroup().addTo(mapa);
 // marca no mapa os pontos salvos; o mesmo lugar salvo para várias linhas vira um só alfinete
 function marcarFavoritos(){
   camadaPts.clearLayers();
-  const lugares=new Map();
-  for(const x of pts){const k=x.lat+','+x.lon;if(!lugares.has(k))lugares.set(k,[]);lugares.get(k).push(x)}
-  for(const lista of lugares.values()){
+  for(const lista of lugares()){
     const caixa=document.createElement('div');caixa.className='cep';
     for(const x of lista)botao(caixa,`${x.apelido} · ${x.linha}`,false,()=>{mapa.closePopup();buscar(x.linha,x)});
     const nome=document.createElement('span');nome.textContent=lista.map(x=>x.apelido).join(' / ');
@@ -1170,10 +1177,10 @@ function marcarFavoritos(){
 function menus(){
   letreiro();atalhos();
   marcarFavoritos();
-  for(const id of ['dfav','dsalvos']){$(id).replaceChildren();dests.forEach(x=>botao($(id),x.apelido,x===destSalvo(),()=>irPara(x)))}
+  for(const id of ['dsalvos']){$(id).replaceChildren();dests.forEach(x=>botao($(id),x.apelido,x===destSalvo(),()=>irPara(x)))}
   $('favd').hidden=!destino;$('favd').textContent=destSalvo()?'★ Remover destino dos favoritos':'☆ Salvar destino nos favoritos';
   $('pts').replaceChildren();
-  pts.forEach(x=>botao($('pts'),`${x.apelido} · ${x.linha}`,x===salvo(),()=>buscar(x.linha,x)));
+  listarFavoritos();
   $('favs').replaceChildren();favs.forEach(n=>botao($('favs'),'★ '+n,n===linha,()=>buscar(n)));
   $('fav').textContent=favs.includes(linha)?'★':'☆';
   $('dirs').replaceChildren();
@@ -1311,7 +1318,7 @@ function previsao(){
   $('embarcar').hidden=!!noBus||!linha||!onibus.length;
   if(noBus){$('prev').hidden=true;$('acoes').hidden=true;bordo();return}
   const marcado=salvo();
-  $('acoes').hidden=!ponto;$('todas').hidden=!ponto||!ponto.id;$('renomear').hidden=!marcado;
+  $('acoes').hidden=!ponto;$('acoes').classList.toggle('novo',!marcado);$('todas').hidden=!ponto||!ponto.id;$('renomear').hidden=!marcado;
   $('salvar').textContent=marcado?'★ Remover ponto':'☆ Salvar ponto';
   $('prev').hidden=!linha||!formas||!Object.keys(formas).length;
   if(!sentido){$('prev').textContent='Escolha o sentido para ver pontos e previsão.';return}
@@ -1585,18 +1592,22 @@ mapa.on('contextmenu',async e=>{
     }
     if(d.ceps.length)linhaDe('div','CEP aproximado: confira o número.');
   }catch(x){caixa.textContent='Não consegui buscar o CEP. Tente de novo.'}
+  const rua=caixa.children.length?caixa.firstChild.textContent:'';
+  botao(caixa,'Salvar como destino',false,async()=>{mapa.closePopup();
+    const nome=await pergunta('Nome do destino:',rua||'Destino');if(nome===null)return;
+    dests.push({apelido:nome.trim()||'Destino',lat:e.latlng.lat,lon:e.latlng.lng});gravarDestinos()});
   balao.update();
 });
 $('salvar').onclick=async()=>{
   const x=salvo();
   if(x){pts=pts.filter(y=>y!==x);gravar();return}
-  const p=ponto,ln=linha,st=sentido,nome=await pergunta('Nome do ponto:',p.nome);
+  const p=ponto,ln=linha,st=sentido,perto=pts.find(y=>mapa.distance([y.lat,y.lon],[p.lat,p.lon])<60);
+  const nome=perto?perto.apelido:await pergunta('Nome do ponto:',p.nome);
   if(nome===null)return;
   pts.push({apelido:nome.trim()||p.nome,linha:ln,sentido:st,lat:p.lat,lon:p.lon});gravar();
 };
 $('renomear').onclick=async()=>{
-  const x=salvo(),nome=await pergunta('Novo nome:',x.apelido);
-  if(nome&&nome.trim()){x.apelido=nome.trim();gravar()}
+  const x=salvo(),g=lugares().find(l=>l.includes(x));await renomearLugar(g);
 };
 const simbolo=texto=>L.divIcon({className:'',iconSize:[24,24],html:`<div class="voce"><b>${texto}</b></div>`});
 function acompanhar(){
@@ -1654,10 +1665,10 @@ function letreiro(){
   if(t&&!parado())b.animate([{transform:'translateY(110%)'},{transform:'none'}],{duration:450,easing:'steps(9)'});
 }
 function atalhos(){
-  const c=$('atalhos'),chave=linha?'':JSON.stringify([favs,pts]);
+  const c=$('atalhos'),chave=linha?'':JSON.stringify([pts,dests]);
   if(c.dataset.k===chave)return;c.dataset.k=chave;c.replaceChildren();if(linha)return;
-  pts.forEach(x=>botao(c,x.apelido+' · '+x.linha,false,()=>buscar(x.linha,x)));
-  favs.forEach(n=>botao(c,'Linha '+n,false,()=>buscar(n)));
+  lugares().forEach(g=>botao(c,g[0].apelido,false,()=>verFavorito(g)));
+  dests.forEach(x=>botao(c,'Ir: '+x.apelido,false,()=>irPara(x)));
 }
 function blocos(t){
   const s=$('s');if(s.dataset.t===t&&s.children.length)return;s.dataset.t=t;
@@ -1698,6 +1709,47 @@ puxa.onclick=()=>{if(!arrastou)altura((nivel+1)%3);arrastou=false};
 $('mais').onclick=()=>altura(nivel===2?1:2);
 $('letreiro').onclick=()=>$('topo').classList.toggle('abrir');
 $('letreiro').onkeydown=e=>{if(e.key==='Enter')$('letreiro').click()};
+// ---- favoritos: pontos (lugar com várias linhas) e destinos ----
+function lugares(){
+  const g=[];
+  for(const x of pts){const l=g.find(l=>mapa.distance([l[0].lat,l[0].lon],[x.lat,x.lon])<60);if(l)l.push(x);else g.push([x])}
+  return g;
+}
+function gravarDestinos(){try{localStorage.setItem('destinos',JSON.stringify(dests))}catch(e){}menus()}
+async function renomearLugar(g){
+  const nome=await pergunta('Novo nome:',g[0].apelido);
+  if(nome&&nome.trim()){g.forEach(x=>x.apelido=nome.trim());gravar()}
+}
+function cartao(pai,titulo,detalhe,abrir,renomear,excluir){
+  const c=el('div'),b=el('button',titulo);c.className='fav-item';b.append(el('small',detalhe));b.onclick=abrir;c.append(b);
+  botao(c,'Renomear',false,renomear);botao(c,'Excluir',false,async()=>{if(await pergunta(`Excluir ${titulo}?`))excluir()});
+  pai.append(c);
+}
+function listarFavoritos(){
+  $('pts').replaceChildren();$('dfav').replaceChildren();
+  for(const g of lugares())cartao($('pts'),g[0].apelido,'Linhas '+[...new Set(g.map(x=>x.linha))].join(', '),
+    ()=>verFavorito(g),()=>renomearLugar(g),()=>{pts=pts.filter(x=>!g.includes(x));gravar()});
+  for(const d of dests)cartao($('dfav'),d.apelido,'Ver como chegar',()=>irPara(d),
+    async()=>{const nome=await pergunta('Novo nome:',d.apelido);if(nome&&nome.trim()){d.apelido=nome.trim();gravarDestinos()}},
+    ()=>{dests=dests.filter(x=>x!==d);gravarDestinos()});
+}
+// próxima chegada de cada linha salva no ponto, atualizada a cada 20 s
+async function verFavorito(g,v){
+  if(v===undefined)v=tela('ponto',g[0].apelido,'Buscando as chegadas…');
+  const linhas=await Promise.all(g.map(async x=>{
+    try{const q=encodeURIComponent(x.linha),[f,o]=await Promise.all([pedir('/trajeto?linha='+q),pedir('/api?linha='+q)]);
+      const s=f[x.sentido],p=s&&s.paradas.find(p=>p.lat===x.lat&&p.lon===x.lon);
+      if(!p)return [x,null,'Este ponto saiu do trajeto'];
+      const agora=Date.now()/1000,t=o.filter(o=>o.sentido===x.sentido&&o.m!==null&&o.m<p.m&&agora-o.hora<300)
+        .map(o=>Math.max(0,Math.round(((p.m-o.m)/Math.min(10,Math.max(2.2,o.media||4.7))-(agora-o.hora))/60))).sort((a,b)=>a-b).slice(0,3);
+      return [x,s.nome,tempo(t)];
+    }catch(e){return [x,null,'Não consegui buscar agora']}
+  }));
+  if(v!==vez)return;
+  $('aviso').textContent='Toque em uma linha para ver no mapa.';$('lista').replaceChildren();
+  for(const [x,destino_,t] of linhas)item(destino_?'para '+destino_:'',t,()=>buscar(x.linha,x),[x.linha]);
+  setTimeout(()=>{if(v===vez)verFavorito(g,v)},20000);
+}
 // a rota se desenha depois da busca ou da troca de sentido
 let rotaVista='';const rotaBase=desenharRota;
 desenharRota=()=>{rotaBase();const k=linha+sentido+Object.keys(formas);if(k===rotaVista||parado())return;rotaVista=k;
