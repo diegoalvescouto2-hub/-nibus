@@ -1056,17 +1056,38 @@ h2::after{content:"";flex:1;height:1px;background:var(--borda)}
 .leaflet-popup-content button.embarca{display:block;width:100%;margin-top:6px;padding:9px;border-radius:10px}
 #bordo.alerta{background:#ffc400;color:#14213d;border-radius:16px;padding:10px}#bordo.alerta select,#bordo.alerta button{background:#fff;color:#14213d}
 .bus.meu{background:#14213d;color:#ffc400;transform:scale(1.25)}
+#letreiro{background:#0b1630;color:#ffc400;border:2px solid #ffc400;border-radius:14px;padding:8px 14px;margin-bottom:8px;overflow:hidden;text-align:center;box-shadow:var(--sombra)}
+#letreiro b{display:block;font:800 22px/1.2 'Barlow Condensed',Barlow,system-ui;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 8px #ffc40080}
+#f{gap:2px}#menu{width:36px;height:40px}#topo:has(#tr.on) #menu{background:#ffc400;color:#14213d;border-radius:99px}
+#menubox{margin:8px 0 0 auto;width:210px;background:var(--cartao);border-radius:18px;padding:6px;box-shadow:var(--sombra)}
+#menubox button{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:0 12px;border-radius:12px}#menubox .on{background:#ffc400;color:#14213d}
+#folha{transition:height .25s;padding-top:0}#folha::before{display:none}
+#puxa{position:sticky;top:0;z-index:2;display:block;width:100%;height:26px;background:var(--cartao);touch-action:none;cursor:grab}
+#puxa::after{content:"";display:block;width:44px;height:5px;border-radius:5px;background:#9aa3b8;margin:auto}
+#s{display:flex;flex-wrap:wrap;gap:6px}#s span{background:var(--suave);color:var(--texto);border-radius:10px;padding:5px 9px}
+#atalhos{display:flex;gap:8px;overflow-x:auto;margin-top:8px}#atalhos:empty{display:none}
+#atalhos button{flex:none;min-height:44px;padding:0 14px;border-radius:12px;background:var(--suave);border-left:5px solid #ffc400}
+.chegadas{flex-wrap:wrap}.chegadas div:first-child{flex-basis:100%}.chegadas div:first-child b{font:800 52px/1 'Barlow Condensed',Barlow,system-ui}
+dialog{border:0;border-top:5px solid #ffc400;border-radius:20px;padding:18px;width:min(320px,85vw);background:var(--cartao);color:var(--texto);box-shadow:var(--sombra)}dialog::backdrop{background:#000a}
+dialog form{display:block;padding:0;background:none;border-radius:0}dialog input{box-sizing:border-box;width:100%;margin:12px 0;padding:12px;border-radius:12px;background:var(--suave)}
+dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;background:var(--suave)}dialog form nav button[value=ok]{width:auto;background:#ffc400;color:#14213d}
+.bus i{transition:transform .8s}.bus.meu,.bus.sel{animation:escolhido 1.4s infinite}
+@keyframes escolhido{0%{box-shadow:0 0 0 0 #ffc400}100%{box-shadow:0 0 0 14px #ffc40000}}
+#embarcar::before,#renomear::before,#todas::before,#no-mapa::before{content:"";display:inline-block;width:18px;height:18px;margin-right:6px;vertical-align:-3px;background:currentColor}
+#embarcar::before{-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M5 17V6q0-3 7-3t7 3v11zM5 11h14M8 17v3M16 17v3M8 14h1M15 14h1'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M5 17V6q0-3 7-3t7 3v11zM5 11h14M8 17v3M16 17v3M8 14h1M15 14h1'/%3E%3C/svg%3E") center/contain no-repeat}
+#renomear::before{-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M4 20l4-1L20 7l-3-3L5 16z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M4 20l4-1L20 7l-3-3L5 16z'/%3E%3C/svg%3E") center/contain no-repeat}
+#todas::before{-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M6 22V3h12v8H6'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M6 22V3h12v8H6'/%3E%3C/svg%3E") center/contain no-repeat}
+#no-mapa::before{-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M12 22s7-7 7-13a7 7 0 0 0-14 0c0 6 7 13 7 13z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M12 22s7-7 7-13a7 7 0 0 0-14 0c0 6 7 13 7 13z'/%3E%3C/svg%3E") center/contain no-repeat}
 </style></head><body>
 <div id="mapa"></div>
-<div id="topo"><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
-<button type="button" id="x" aria-label="Limpar busca" hidden>✕</button><button type="button" id="fav" aria-label="Favoritar linha">☆</button><button type="submit" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></svg></button></form>
-<nav id="dirs"></nav><nav id="estilos" hidden></nav><p id="lenda" role="status" hidden></p></div>
-<div id="fabs"><button type="button" id="ajuda" aria-label="Ver tutorial">❔</button><button type="button" id="tr" aria-label="Mostrar trânsito" aria-pressed="false">🚦</button><button type="button" id="mp" aria-label="Estilo do mapa"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg></button>
-<button type="button" id="redor" aria-label="Ônibus ao meu redor" aria-pressed="false">🚌</button><button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
-<div id="folha"><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><button type="button" id="embarcar" hidden>🚌 Estou nesse ônibus</button><div id="bordo" aria-live="polite" hidden></div><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">✏️ Renomear</button><button type="button" id="todas">🚏 Todas as linhas</button></div></div>
+<div id="topo"><div id="letreiro" role="status" hidden><b></b></div><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
+<button type="button" id="x" aria-label="Limpar busca" hidden>✕</button><button type="button" id="fav" aria-label="Favoritar linha">☆</button><button type="submit" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></svg></button><button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></form>
+<div id="menubox" hidden><button type="button" id="tr" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 3h8v18H8zM12 7h.01M12 12h.01M12 17h.01"/></svg>Trânsito</button><button type="button" id="mp"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg>Estilo do mapa</button><button type="button" id="ajuda"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4 3q-1 .5-1 2M12 18h.01"/></svg>Ajuda</button></div><nav id="dirs"></nav><nav id="estilos" hidden></nav><p id="lenda" role="status" hidden></p></div>
+<div id="fabs"><button type="button" id="redor" aria-label="Ônibus ao meu redor" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 17V6q0-3 7-3t7 3v11zM5 11h14M8 17v3M16 17v3M8 14h1M15 14h1"/></svg></button><button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
+<div id="folha"><button type="button" id="puxa" aria-label="Mudar a altura do painel"></button><div id="atalhos"></div><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><button type="button" id="embarcar" hidden>Estou nesse ônibus</button><div id="bordo" aria-live="polite" hidden></div><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">Renomear</button><button type="button" id="todas">Todas as linhas</button></div></div>
 <section id="tela" hidden><h1 id="titulo"></h1>
 <div id="ir" hidden><form id="onde"><input id="q" placeholder="Lugar, restaurante ou endereço" aria-label="Destino" enterkeyhint="search"><button type="submit">Buscar</button></form>
-<button type="button" id="no-mapa">📍 Marcar destino no mapa</button><div id="dsalvos" class="destinos"></div><button type="button" id="favd" hidden></button></div>
+<button type="button" id="no-mapa">Marcar destino no mapa</button><div id="dsalvos" class="destinos"></div><button type="button" id="favd" hidden></button></div>
 <button type="button" id="sem"></button>
 <p id="aviso" role="status"></p><div id="lista"></div></section>
 <section id="tela-fav" hidden><h1>Favoritos</h1><h2>Meus pontos</h2><nav id="pts"></nav><h2>Destinos</h2><nav id="dfav"></nav><h2>Linhas</h2><nav id="favs"></nav></section>
@@ -1129,7 +1150,7 @@ function marcarFavoritos(){
     for(const x of lista)botao(caixa,`${x.apelido} · ${x.linha}`,false,()=>{mapa.closePopup();buscar(x.linha,x)});
     const nome=document.createElement('span');nome.textContent=lista.map(x=>x.apelido).join(' / ');
     L.marker([lista[0].lat,lista[0].lon],{zIndexOffset:500,
-      icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[6,26],html:'<div style="font-size:24px;line-height:28px">📌</div>'})})
+      icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[6,26],html:'<svg width="28" height="28" viewBox="0 0 24 24" fill="#ffc400" stroke="#14213d" stroke-width="1.8"><path d="M12 22s7-7 7-13a7 7 0 0 0-14 0c0 6 7 13 7 13z"/></svg>'})})
       .bindTooltip(nome).bindPopup(caixa).addTo(camadaPts);
   }
   for(const x of dests){
@@ -1137,16 +1158,17 @@ function marcarFavoritos(){
     botao(caixa,`Ir para ${x.apelido}`,false,()=>{mapa.closePopup();irPara(x)});
     const nome=document.createElement('span');nome.textContent=x.apelido;
     L.marker([x.lat,x.lon],{zIndexOffset:600,
-      icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,14],html:'<div style="font-size:24px;line-height:28px">⭐</div>'})})
+      icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,14],html:'<svg width="28" height="28" viewBox="0 0 24 24" fill="#ffc400" stroke="#14213d" stroke-width="1.8"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/></svg>'})})
       .bindTooltip(nome).bindPopup(caixa).addTo(camadaPts);
   }
 }
 function menus(){
+  letreiro();atalhos();
   marcarFavoritos();
-  for(const id of ['dfav','dsalvos']){$(id).replaceChildren();dests.forEach(x=>botao($(id),'⭐ '+x.apelido,x===destSalvo(),()=>irPara(x)))}
+  for(const id of ['dfav','dsalvos']){$(id).replaceChildren();dests.forEach(x=>botao($(id),x.apelido,x===destSalvo(),()=>irPara(x)))}
   $('favd').hidden=!destino;$('favd').textContent=destSalvo()?'★ Remover destino dos favoritos':'☆ Salvar destino nos favoritos';
   $('pts').replaceChildren();
-  pts.forEach(x=>botao($('pts'),`📌 ${x.apelido} · ${x.linha}`,x===salvo(),()=>buscar(x.linha,x)));
+  pts.forEach(x=>botao($('pts'),`${x.apelido} · ${x.linha}`,x===salvo(),()=>buscar(x.linha,x)));
   $('favs').replaceChildren();favs.forEach(n=>botao($('favs'),'★ '+n,n===linha,()=>buscar(n)));
   $('fav').textContent=favs.includes(linha)?'★':'☆';
   $('dirs').replaceChildren();
@@ -1266,19 +1288,20 @@ $('embarcar').onclick=async()=>{
   if(!lista.length||lista[0][0]>600){$('s').textContent='Nenhum ônibus desta linha perto de você. Se estiver nele, toque nele no mapa.';return}
   const [d,o]=lista[0];
   if(!o.sentido){$('s').textContent='Toque no seu ônibus no mapa e escolha o destino dele.';return}
-  if(confirm(`Você está no carro ${o.carro} (a ${Math.round(d)} m)?`))embarcar(o);
+  if(await pergunta(`Você está no carro ${o.carro} (a ${Math.round(d)} m)?`))embarcar(o);
 };
 function caixaBus(carro,texto){
   const caixa=el('div');caixa.append(el('div',texto));
   const o=onibus.find(x=>x.carro===carro),ids=o&&o.sentido?[o.sentido]:Object.keys(formas);
   for(const k of ids){
     if(!formas[k])continue;
-    botao(caixa,ids.length>1?`Estou nele, indo para ${formas[k].nome}`:'🚌 Estou nesse ônibus',false,()=>embarcar(onibus.find(x=>x.carro===carro)||o,k));
+    botao(caixa,ids.length>1?`Estou nele, indo para ${formas[k].nome}`:'Estou nesse ônibus',false,()=>embarcar(onibus.find(x=>x.carro===carro)||o,k));
     caixa.lastChild.className='embarca';
   }
   return caixa;
 }
 function previsao(){
+  letreiro();atalhos();
   if(noBus&&(noBus.linha!==linha||noBus.sentido!==sentido))sair();
   $('embarcar').hidden=!!noBus||!linha||!onibus.length;
   if(noBus){$('prev').hidden=true;$('acoes').hidden=true;bordo();return}
@@ -1287,13 +1310,13 @@ function previsao(){
   $('salvar').textContent=marcado?'★ Remover ponto':'☆ Salvar ponto';
   $('prev').hidden=!linha||!formas||!Object.keys(formas).length;
   if(!sentido){$('prev').textContent='Escolha o sentido para ver pontos e previsão.';return}
-  if(!ponto){$('prev').textContent='Toque em um ponto (ou em 📍) para ver a previsão.';return}
+  if(!ponto){$('prev').textContent='Toque em um ponto (ou no botão Onde estou) para ver a previsão.';return}
   const t=onibus.filter(o=>o.sentido===sentido&&o.m!==null&&o.m<ponto.m&&Date.now()/1000-o.hora<300).map(o=>{
     const v=Math.min(10,Math.max(2.2,o.media||4.7));
     return {carro:o.carro,min:Math.max(0,Math.round(((ponto.m-o.m)/v-(Date.now()/1000-o.hora))/60))}}).sort((a,b)=>a.min-b.min).slice(0,3);
   const caixa=document.createElement('div'),cria=(tag,texto)=>{const e=document.createElement(tag);e.textContent=texto;return e};
   caixa.replaceChildren(cria('div',marcado?marcado.apelido:ponto.nome));
-  const mostrar=()=>{if($('prev').innerHTML!==caixa.innerHTML)$('prev').replaceChildren(...caixa.childNodes)};
+  const mostrar=()=>{if($('prev').innerHTML!==caixa.innerHTML){$('prev').replaceChildren(...caixa.childNodes);virar()}};
   if(!t.length){caixa.append(cria('small','Sem previsão agora.'));mostrar();return}
   const cartoes=cria('div','');cartoes.className='chegadas';
   for(const x of t){const c=cria('div','');c.append(cria('b',x.min<1?'Já':'~'+x.min),cria('small',(x.min<1?'chegando':'min')+' · '+x.carro));cartoes.append(c)}
@@ -1347,7 +1370,7 @@ function desenhar(){
   for(const [carro,x] of marcas)if(!carros.has(carro)){grupo.removeLayer(x.m);marcas.delete(carro)}
   for(const o of d){
     const min=Math.max(0,Math.round((Date.now()/1000-o.hora)/60));
-    const seta=o.rumo===null?'':`<i style="transform:rotate(${Math.round(o.rumo)}deg)">▲</i>`;
+    const seta=o.rumo===null?'':`<i>▲</i>`;
     const num=linha.replace(/[^A-Z0-9]/g,'').slice(0,5);
     const html=`<div class="bus ${noBus&&o.carro===noBus.carro?'meu':o===perto?'perto':''}">${num}${seta}</div>`;
     const icone=()=>L.divIcon({className:'',iconSize:[44,26],html});
@@ -1355,11 +1378,12 @@ function desenhar(){
     let x=marcas.get(o.carro);
     if(!x||!grupo.hasLayer(x.m)){
       x={m:L.marker([o.lat,o.lon],{icon:icone(),opacity}),html,texto};
-      x.m.bindPopup(caixaBus(o.carro,texto),{autoPan:false}).addTo(grupo);marcas.set(o.carro,x);
+      x.m.bindPopup(caixaBus(o.carro,texto),{autoPan:false}).addTo(grupo);marcas.set(o.carro,x);girar(x,o.rumo);
       continue;
     }
     deslizar(x,[o.lat,o.lon]);x.m.setOpacity(opacity);
-    if(x.html!==html){x.m.setIcon(icone());x.html=html}
+    if(x.html!==html){x.m.setIcon(icone());x.html=html;x.ang=null}
+    girar(x,o.rumo);
     if(x.texto!==texto){x.m.setPopupContent(caixaBus(o.carro,texto));x.texto=texto}
   }
   if(linha){
@@ -1369,7 +1393,7 @@ function desenhar(){
     if(sentido&&sem)t+=`. ${sem} ainda sem sentido identificado (veja em Todos)`;
     if(!recebido)t=`Buscando ônibus da linha ${linha}…`;
     t+=textoSitu();
-    if($('s').textContent!==t)$('s').textContent=t;
+    blocos(t);
   }
   previsao();
   if(enquadrar&&d.length){mapa.fitBounds(d.map(o=>[o.lat,o.lon]).concat(eu?[eu]:[]),{paddingTopLeft:[30,140],paddingBottomRight:[70,220],maxZoom:15});enquadrar=false}
@@ -1443,7 +1467,7 @@ async function verPonto(id,atualizando){
 const camadaMeu=L.layerGroup().addTo(mapa);
 async function meuCaminho(p){
   let antes='';try{antes=localStorage.getItem('meuCaminho')||''}catch(e){}
-  const t=prompt('Quais linhas, na ordem? Separe por vírgula.',antes);
+  const t=await pergunta('Quais linhas, na ordem? Separe por vírgula.',antes);
   if(!t||!t.trim())return;
   try{localStorage.setItem('meuCaminho',t)}catch(e){}
   const v=tela('ir','Meu caminho','Montando…');
@@ -1458,7 +1482,7 @@ async function meuCaminho(p){
       });
       item(`Depois, ande ${dist(d.depois)} até o destino`,'Toque para ver o caminho no mapa',()=>{aba('mapa');mapa.fitBounds(d.pernas.flatMap(x=>x.trecho),{padding:[40,40]})});
     }
-    item('✏️ Trocar as linhas','',()=>meuCaminho(p));item('Voltar às sugestões','',()=>calcular());
+    item('Trocar as linhas','',()=>meuCaminho(p));item('Voltar às sugestões','',()=>calcular());
   }catch(e){if(v===vez)$('aviso').textContent='Não consegui montar. Tente de novo.'}
 }
 async function calcular(baldear){
@@ -1484,7 +1508,7 @@ async function calcular(baldear){
         ()=>{
           if(marcaD){marcaD.remove();marcaD=null}
           buscar(o.linha,{sentido:o.sentido,lat:o.sobe.lat,lon:o.sobe.lon,plano:{...o,de:p,para:destino}})},b?[o.linha,b.linha]:[o.linha])});
-    item('✏️ Escolher minhas linhas','Ex.: 10, 319, 448',()=>meuCaminho(p));
+    item('Escolher minhas linhas','Ex.: 10, 319, 448',()=>meuCaminho(p));
     if(!baldear)item('🔁 Ver opções com baldeação','',()=>calcular(true));
     else item('Ver linhas diretas','',()=>calcular());
     item('Mudar de onde saio','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));
@@ -1529,11 +1553,11 @@ async function buscar(n,alvo){
 $('f').onsubmit=e=>{e.preventDefault();const n=$('l').value.trim().toUpperCase();if(n)buscar(n)};
 $('fav').onclick=()=>{if(!linha)return;favs=favs.includes(linha)?favs.filter(n=>n!==linha):[...favs,linha];
   try{localStorage.setItem('favs',JSON.stringify(favs))}catch(e){}menus()};
-$('favd').onclick=()=>{
+$('favd').onclick=async()=>{
   const x=destSalvo();
   if(x)dests=dests.filter(y=>y!==x);
   else{
-    const nome=prompt('Nome do destino:',nomeDestino||'Destino');
+    const nome=await pergunta('Nome do destino:',nomeDestino||'Destino');
     if(nome===null)return;
     dests.push({apelido:nome.trim()||nomeDestino||'Destino',lat:destino[0],lon:destino[1]});
   }
@@ -1558,15 +1582,15 @@ mapa.on('contextmenu',async e=>{
   }catch(x){caixa.textContent='Não consegui buscar o CEP. Tente de novo.'}
   balao.update();
 });
-$('salvar').onclick=()=>{
+$('salvar').onclick=async()=>{
   const x=salvo();
   if(x){pts=pts.filter(y=>y!==x);gravar();return}
-  const nome=prompt('Nome do ponto:',ponto.nome);
+  const p=ponto,ln=linha,st=sentido,nome=await pergunta('Nome do ponto:',p.nome);
   if(nome===null)return;
-  pts.push({apelido:nome.trim()||ponto.nome,linha,sentido,lat:ponto.lat,lon:ponto.lon});gravar();
+  pts.push({apelido:nome.trim()||p.nome,linha:ln,sentido:st,lat:p.lat,lon:p.lon});gravar();
 };
-$('renomear').onclick=()=>{
-  const x=salvo(),nome=prompt('Novo nome:',x.apelido);
+$('renomear').onclick=async()=>{
+  const x=salvo(),nome=await pergunta('Novo nome:',x.apelido);
   if(nome&&nome.trim()){x.apelido=nome.trim();gravar()}
 };
 const simbolo=texto=>L.divIcon({className:'',iconSize:[24,24],html:`<div class="voce"><b>${texto}</b></div>`});
@@ -1606,7 +1630,7 @@ async function verTransito(){
   if(!mapa.hasLayer(camadaTr))return;
   try{const d=await pedir('/transito');if(!mapa.hasLayer(camadaTr))return;
     ultimoTr=d;desenharTr();
-    $('lenda').textContent=d.length?'Ritmo dos ônibus: 🔴 lento 🟠 moderado 🟢 livre':'Juntando dados do trânsito. Aguarde alguns minutos.';
+    $('lenda').textContent=d.length?'Ritmo dos ônibus: vermelho lento, laranja moderado, verde livre':'Juntando dados do trânsito. Aguarde alguns minutos.';
   }catch(e){$('lenda').textContent='Não consegui buscar o trânsito.'}
 }
 $('tr').onclick=()=>{
@@ -1616,6 +1640,62 @@ $('tr').onclick=()=>{
   if(ligar){$('lenda').textContent='Carregando trânsito…';verTransito()}
 };
 setInterval(verTransito,30000);
+// ---- letreiro, atalhos, painel e animações ----
+const parado=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
+function letreiro(){
+  const e=$('letreiro'),f=formas&&formas[sentido],t=linha?linha+' → '+(f?f.nome:'Todos'):'';
+  e.hidden=!t;const b=e.firstChild;if(b.textContent===t)return;b.textContent=t;
+  if(t&&!parado())b.animate([{transform:'translateY(110%)'},{transform:'none'}],{duration:450,easing:'steps(9)'});
+}
+function atalhos(){
+  const c=$('atalhos'),chave=linha?'':JSON.stringify([favs,pts]);
+  if(c.dataset.k===chave)return;c.dataset.k=chave;c.replaceChildren();if(linha)return;
+  pts.forEach(x=>botao(c,x.apelido+' · '+x.linha,false,()=>buscar(x.linha,x)));
+  favs.forEach(n=>botao(c,'Linha '+n,false,()=>buscar(n)));
+}
+function blocos(t){
+  const s=$('s');if(s.dataset.t===t&&s.children.length)return;s.dataset.t=t;
+  s.replaceChildren(...t.split('. ').map(x=>el('span',x.replace(' (em linha reta)','').replace('Passando a cada','A cada'))));
+}
+function girar(x,rumo){
+  const i=x.m.getElement()&&x.m.getElement().querySelector('i');if(!i||rumo===null)return;
+  x.ang=x.ang==null?rumo:x.ang+((rumo-x.ang)%360+540)%360-180;i.style.transform=`rotate(${Math.round(x.ang)}deg)`;
+}
+let antigos=[];
+function virar(){
+  const n=[...document.querySelectorAll('.chegadas b')];
+  n.forEach((b,i)=>{if(antigos[i]!==b.textContent&&!parado())b.animate([{transform:'rotateX(90deg)'},{transform:'none'}],350)});
+  antigos=n.map(b=>b.textContent);
+}
+function pergunta(titulo,valor){return new Promise(ok=>{
+  const d=el('dialog'),f=el('form'),n=el('nav'),i=el('input');f.method='dialog';f.append(el('b',titulo));
+  if(valor!==undefined){i.value=valor;i.setAttribute('aria-label',titulo);f.append(i)}
+  for(const [v,t] of [['nao','Cancelar'],['ok','Confirmar']]){const b=el('button',t);b.value=v;n.append(b)}
+  i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();d.close('ok')}};
+  f.append(n);d.append(f);document.body.append(d);
+  d.onclose=()=>{d.remove();ok(d.returnValue!=='ok'?null:valor===undefined?true:i.value)};d.showModal();
+})}
+const fecharMenu=()=>{$('menubox').hidden=true;$('menu').setAttribute('aria-expanded',false)};
+$('menu').onclick=()=>{const abrir=$('menubox').hidden;$('menubox').hidden=!abrir;$('menu').setAttribute('aria-expanded',abrir);$('estilos').hidden=true};
+$('menubox').addEventListener('click',fecharMenu);mapa.on('click',fecharMenu);
+$('x').addEventListener('click',()=>setTimeout(()=>{letreiro();atalhos()}));
+// painel com três alturas: recolhido, normal e alto
+let nivel=1,y0=null,h0=0,arrastou=false;
+function altura(n){nivel=n;const f=$('folha').style;f.height=n===0?'64px':n===2?'70vh':'';f.maxHeight=n===2?'70vh':''}
+const puxa=$('puxa');
+puxa.onpointerdown=e=>{y0=e.clientY;h0=$('folha').offsetHeight;arrastou=false;puxa.setPointerCapture(e.pointerId)};
+puxa.onpointermove=e=>{if(y0===null)return;if(Math.abs(e.clientY-y0)>8)arrastou=true;
+  if(arrastou){const f=$('folha').style;f.transition='none';f.maxHeight='70vh';f.height=Math.max(64,Math.min(innerHeight*.7,h0+y0-e.clientY))+'px'}};
+puxa.onpointerup=puxa.onpointercancel=()=>{if(y0===null)return;y0=null;if(!arrastou)return;$('folha').style.transition='';
+  const h=$('folha').offsetHeight;altura(h<innerHeight*.22?0:h>innerHeight*.55?2:1)};
+puxa.onclick=()=>{if(!arrastou)altura((nivel+1)%3);arrastou=false};
+// a rota se desenha depois da busca ou da troca de sentido
+let rotaVista='';const rotaBase=desenharRota;
+desenharRota=()=>{rotaBase();const k=linha+sentido+Object.keys(formas);if(k===rotaVista||parado())return;rotaVista=k;
+  setTimeout(()=>rota.eachLayer(c=>{const p=c._path;if(!p||!(c instanceof L.Polyline)||c.options.dashArray)return;
+    p.setAttribute('pathLength',1);
+    p.animate([{strokeDasharray:'1 1',strokeDashoffset:1},{strokeDasharray:'1 1',strokeDashoffset:0}],900).onfinish=()=>p.removeAttribute('pathLength')}),350)};
+mapa.on('popupopen popupclose',e=>{const m=e.popup._source,b=m&&m.getElement&&m.getElement()&&m.getElement().querySelector('.bus');if(b)b.classList.toggle('sel',e.type==='popupopen')});
 usar(estilo);menus();setInterval(atualizar,10000);
 const camadaRedor=L.layerGroup().addTo(mapa);let redor=false,vezRedor=0;
 async function verRedor(){
@@ -1642,16 +1722,9 @@ $('redor').onclick=()=>alternarRedor(!redor);
 setInterval(verRedor,20000);
 // tutorial: [elemento apontado, título, texto]
 const passos=[
-  ['f','Busque sua linha','Digite o número (ex.: 474) e toque na lupa para ver os ônibus no mapa. Toque em um ônibus para ver detalhes.'],
-  ['fav','Favorite a linha','Depois de buscar, toque na ☆ para guardar a linha.'],
-  ['folha','Sentido e previsão','Após a busca, escolha o sentido no alto da tela e toque em um ponto da rota. A previsão aparece aqui, e você pode salvar o ponto.'],
-  ['tr','Trânsito','Mostra o ritmo dos ônibus: vermelho lento, laranja moderado, verde livre. Os dados podem levar alguns minutos.'],
-  ['mp','Estilo do mapa','Troque a aparência do mapa.'],
-  ['eu','Onde estou','Centraliza o mapa em você. Dica: segure o dedo no mapa para ver o CEP aproximado.'],
-  ['a-perto','Pontos perto','Veja pontos a até 800 m e quando os ônibus chegam.'],
-  ['a-ir','Como chegar','Busque um endereço ou marque o destino. O app sugere linhas diretas ou com uma baldeação.'],
-  ['a-fav','Favoritos','Seus pontos, destinos e linhas salvos ficam aqui.'],
-  ['ajuda','Rever o tutorial','Toque aqui sempre que precisar.']];
+  ['f','Busque sua linha','Digite o número (ex.: 474). Toque na estrela para favoritar. No menu ao lado ficam trânsito, estilo do mapa e ajuda.'],
+  ['folha','Acompanhe a chegada','Escolha o sentido e um ponto para ver a previsão. Arraste o painel para aumentar ou recolher.'],
+  ['abas','Vá além','Veja pontos perto, planeje um caminho e abra seus favoritos. Segure o dedo no mapa para ver o CEP.']];
 let passo=0;
 function posicionar(){
   if($('tour').hidden)return;
@@ -1673,7 +1746,7 @@ function mostrarPasso(n){
   $('t-prox').textContent=n===passos.length-1?'Concluir':'Próximo';
   posicionar();
 }
-function abrirTour(){aba('mapa');$('estilos').hidden=true;$('l').blur();$('tour').hidden=false;mostrarPasso(0);$('t-prox').focus()}
+function abrirTour(){aba('mapa');fecharMenu();altura(1);$('estilos').hidden=true;$('l').blur();$('tour').hidden=false;mostrarPasso(0);$('t-prox').focus()}
 function fecharTour(){$('tour').hidden=true;try{localStorage.setItem('tour','1')}catch(e){}}
 $('ajuda').onclick=abrirTour;$('t-sair').onclick=fecharTour;
 $('t-ant').onclick=()=>mostrarPasso(passo-1);
