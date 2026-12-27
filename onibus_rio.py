@@ -1092,6 +1092,7 @@ dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;
 #tela-fav nav .fav-item button:not(:first-child)::after{content:none}
 #tela-fav nav small{display:block;font-weight:500;color:var(--fraco);margin-top:4px}
 #pts:empty::after{content:"Toque em um ponto da rota e salve."!important}
+#guardar{width:100%;margin-bottom:8px}.cep button{display:block;width:100%;min-height:40px}
 </style></head><body>
 <div id="mapa"></div>
 <div id="topo"><div id="letreiro" role="button" tabindex="0" title="Trocar sentido" hidden><b></b></div><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
@@ -1103,7 +1104,7 @@ dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;
 <div id="ir" hidden><form id="onde"><input id="q" placeholder="Lugar, restaurante ou endereço" aria-label="Destino" enterkeyhint="search"><button type="submit">Buscar</button></form>
 <button type="button" id="no-mapa">Marcar destino no mapa</button><div id="dsalvos" class="destinos"></div><button type="button" id="favd" hidden></button></div>
 <button type="button" id="sem"></button>
-<p id="aviso" role="status"></p><div id="lista"></div></section>
+<button type="button" id="guardar" hidden></button><p id="aviso" role="status"></p><div id="lista"></div></section>
 <section id="tela-fav" hidden><h1>Favoritos</h1><h2>Meus pontos</h2><nav id="pts"></nav><h2>Meus destinos</h2><nav id="dfav"></nav></section>
 <div id="tour" role="dialog" aria-modal="true" aria-labelledby="t-tit" hidden><div id="foco"></div><div id="seta"></div>
 <div id="balao"><b id="t-tit"></b><p id="t-txt" aria-live="polite"></p><nav><button type="button" id="t-sair">Pular</button><small id="t-num"></small><button type="button" id="t-ant">Voltar</button><button type="button" id="t-prox"></button></nav></div></div>
@@ -1148,7 +1149,13 @@ let linha='',sentido='',formas={},onibus=[],eu=null,ponto=null,marcaEu=null,segu
 let favs=[];try{favs=JSON.parse(localStorage.getItem('favs'))||[]}catch(e){}
 function botao(pai,texto,ativo,acao){const b=document.createElement('button');b.textContent=texto;b.className=ativo?'on':'';b.onclick=acao;pai.append(b)}
 let pts=[];try{pts=JSON.parse(localStorage.getItem('pontos'))||[]}catch(e){}
-const salvo=()=>ponto&&pts.find(x=>x.linha===linha&&x.sentido===sentido&&x.lat===ponto.lat&&x.lon===ponto.lon);
+if(pts.some(x=>x.linha)){
+  try{localStorage.setItem('pontos_antigos',JSON.stringify(pts))}catch(e){}
+  const unicos=[];
+  for(const x of pts)if(!unicos.some(y=>y.apelido===x.apelido&&Math.hypot(y.lat-x.lat,y.lon-x.lon)<.00055))unicos.push({apelido:x.apelido,lat:x.lat,lon:x.lon});
+  pts=unicos;try{localStorage.setItem('pontos',JSON.stringify(pts))}catch(e){}
+}
+const salvo=()=>ponto&&pts.find(x=>x.id&&x.id===ponto.id||x.lat===ponto.lat&&x.lon===ponto.lon);
 function gravar(){try{localStorage.setItem('pontos',JSON.stringify(pts))}catch(e){}menus();previsao()}
 let dests=[],nomeDestino='';try{dests=JSON.parse(localStorage.getItem('destinos'))||[]}catch(e){}
 const destSalvo=()=>destino&&dests.find(x=>x.lat===destino[0]&&x.lon===destino[1]);
@@ -1159,7 +1166,7 @@ function marcarFavoritos(){
   camadaPts.clearLayers();
   for(const lista of lugares()){
     const caixa=document.createElement('div');caixa.className='cep';
-    for(const x of lista)botao(caixa,`${x.apelido} · ${x.linha}`,false,()=>{mapa.closePopup();buscar(x.linha,x)});
+    for(const x of lista)botao(caixa,x.apelido,false,()=>{mapa.closePopup();verFavorito([x])});
     const nome=document.createElement('span');nome.textContent=lista.map(x=>x.apelido).join(' / ');
     L.marker([lista[0].lat,lista[0].lon],{zIndexOffset:500,
       icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[6,26],html:'<svg width="28" height="28" viewBox="0 0 24 24" fill="#ffc400" stroke="#14213d" stroke-width="1.8"><path d="M12 22s7-7 7-13a7 7 0 0 0-14 0c0 6 7 13 7 13z"/></svg>'})})
@@ -1417,6 +1424,7 @@ async function atualizar(){
   catch(e){$('s').textContent='Não consegui buscar os dados. Tento de novo em 10 s.'}
 }
 function aba(n){
+  $('guardar').hidden=true;
   vez++;vendo='';marcando='';
   $('tela-fav').hidden=n!=='fav';$('tela').hidden=n!=='perto'&&n!=='ir'&&n!=='ponto';$('ir').hidden=n!=='ir';
   for(const k of ['mapa','perto','ir','fav'])$('a-'+k).className=n===k?'on':'';
@@ -1466,7 +1474,9 @@ async function verPonto(id,atualizando){
   const v=vez;
   try{const d=await pedir('/ponto?id='+encodeURIComponent(id)+filtro());if(v!==vez)return;
     if(!d)throw 0;
-    $('titulo').textContent=d.nome;
+    const fav=pts.find(x=>x.id===id);$('titulo').textContent=fav?fav.apelido:d.nome;
+    const g=$('guardar');g.hidden=false;g.textContent=fav?'★ Remover ponto':'☆ Salvar ponto';
+    g.onclick=async()=>{if(fav){pts=pts.filter(x=>x!==fav);gravar()}else await salvarPonto({id,nome:d.nome,lat:d.lat,lon:d.lon});if(v===vez)verPonto(id,true)};
     $('aviso').textContent=d.gps?'Previsões estimadas pelo GPS.':'GPS indisponível agora. Linhas deste ponto:';
     // se as linhas são as mesmas, troca só os minutos, sem recriar os cards
     const chave=JSON.stringify(d.linhas.map(x=>[x.linha,x.destino,x.sentido])),cards=$('lista').children;
@@ -1593,18 +1603,19 @@ mapa.on('contextmenu',async e=>{
     if(d.ceps.length)linhaDe('div','CEP aproximado: confira o número.');
   }catch(x){caixa.textContent='Não consegui buscar o CEP. Tente de novo.'}
   const rua=caixa.children.length?caixa.firstChild.textContent:'';
+  botao(caixa,'Salvar ponto de ônibus',false,async()=>{mapa.closePopup();
+    try{const p=await paradaEm(e.latlng.lat,e.latlng.lng);
+      if(!p){$('s').textContent='Não há ponto de ônibus a menos de 150 m daqui.';return}
+      const d=await pedir('/ponto?id='+encodeURIComponent(p.id));salvarPonto({id:p.id,nome:d.nome,lat:d.lat,lon:d.lon});
+    }catch(x){$('s').textContent='Não consegui buscar o ponto. Tente de novo.'}});
   botao(caixa,'Salvar como destino',false,async()=>{mapa.closePopup();
     const nome=await pergunta('Nome do destino:',rua||'Destino');if(nome===null)return;
     dests.push({apelido:nome.trim()||'Destino',lat:e.latlng.lat,lon:e.latlng.lng});gravarDestinos()});
   balao.update();
 });
-$('salvar').onclick=async()=>{
+$('salvar').onclick=()=>{
   const x=salvo();
-  if(x){pts=pts.filter(y=>y!==x);gravar();return}
-  const p=ponto,ln=linha,st=sentido,perto=pts.find(y=>mapa.distance([y.lat,y.lon],[p.lat,p.lon])<60);
-  const nome=perto?perto.apelido:await pergunta('Nome do ponto:',p.nome);
-  if(nome===null)return;
-  pts.push({apelido:nome.trim()||p.nome,linha:ln,sentido:st,lat:p.lat,lon:p.lon});gravar();
+  if(x){pts=pts.filter(y=>y!==x);gravar()}else salvarPonto(ponto);
 };
 $('renomear').onclick=async()=>{
   const x=salvo(),g=lugares().find(l=>l.includes(x));await renomearLugar(g);
@@ -1710,10 +1721,15 @@ $('mais').onclick=()=>altura(nivel===2?1:2);
 $('letreiro').onclick=()=>$('topo').classList.toggle('abrir');
 $('letreiro').onkeydown=e=>{if(e.key==='Enter')$('letreiro').click()};
 // ---- favoritos: pontos (lugar com várias linhas) e destinos ----
-function lugares(){
-  const g=[];
-  for(const x of pts){const l=g.find(l=>mapa.distance([l[0].lat,l[0].lon],[x.lat,x.lon])<60);if(l)l.push(x);else g.push([x])}
-  return g;
+function lugares(){return pts.map(x=>[x])}
+async function salvarPonto(p){
+  const nome=await pergunta('Nome do ponto:',p.nome);if(nome===null)return;
+  pts.push({apelido:nome.trim()||p.nome,id:p.id,lat:p.lat,lon:p.lon});gravar();
+}
+// ponto de ônibus mais próximo de um lugar do mapa
+async function paradaEm(lat,lon){
+  const d=await pedir(`/perto?lat=${lat}&lon=${lon}`);
+  return d.length&&d[0].dist<=150?d[0]:null;
 }
 function gravarDestinos(){try{localStorage.setItem('destinos',JSON.stringify(dests))}catch(e){}menus()}
 async function renomearLugar(g){
@@ -1727,28 +1743,19 @@ function cartao(pai,titulo,detalhe,abrir,renomear,excluir){
 }
 function listarFavoritos(){
   $('pts').replaceChildren();$('dfav').replaceChildren();
-  for(const g of lugares())cartao($('pts'),g[0].apelido,'Linhas '+[...new Set(g.map(x=>x.linha))].join(', '),
+  for(const g of lugares())cartao($('pts'),g[0].apelido,'Ver todas as linhas e chegadas',
     ()=>verFavorito(g),()=>renomearLugar(g),()=>{pts=pts.filter(x=>!g.includes(x));gravar()});
   for(const d of dests)cartao($('dfav'),d.apelido,'Ver como chegar',()=>irPara(d),
     async()=>{const nome=await pergunta('Novo nome:',d.apelido);if(nome&&nome.trim()){d.apelido=nome.trim();gravarDestinos()}},
     ()=>{dests=dests.filter(x=>x!==d);gravarDestinos()});
 }
-// próxima chegada de cada linha salva no ponto, atualizada a cada 20 s
-async function verFavorito(g,v){
-  if(v===undefined)v=tela('ponto',g[0].apelido,'Buscando as chegadas…');
-  const linhas=await Promise.all(g.map(async x=>{
-    try{const q=encodeURIComponent(x.linha),[f,o]=await Promise.all([pedir('/trajeto?linha='+q),pedir('/api?linha='+q)]);
-      const s=f[x.sentido],p=s&&s.paradas.find(p=>p.lat===x.lat&&p.lon===x.lon);
-      if(!p)return [x,null,'Este ponto saiu do trajeto'];
-      const agora=Date.now()/1000,t=o.filter(o=>o.sentido===x.sentido&&o.m!==null&&o.m<p.m&&agora-o.hora<300)
-        .map(o=>Math.max(0,Math.round(((p.m-o.m)/Math.min(10,Math.max(2.2,o.media||4.7))-(agora-o.hora))/60))).sort((a,b)=>a-b).slice(0,3);
-      return [x,s.nome,tempo(t)];
-    }catch(e){return [x,null,'Não consegui buscar agora']}
-  }));
-  if(v!==vez)return;
-  $('aviso').textContent='Toque em uma linha para ver no mapa.';$('lista').replaceChildren();
-  for(const [x,destino_,t] of linhas)item(destino_?'para '+destino_:'',t,()=>buscar(x.linha,x),[x.linha]);
-  setTimeout(()=>{if(v===vez)verFavorito(g,v)},20000);
+// abre o ponto com todas as linhas que passam nele
+async function verFavorito(g){
+  const x=g[0];
+  try{
+    if(!x.id){const p=await paradaEm(x.lat,x.lon);if(!p)throw 0;x.id=p.id;gravar()}
+    verPonto(x.id);
+  }catch(e){tela('ponto',x.apelido,'Não achei este ponto agora. Tente de novo.')}
 }
 // a rota se desenha depois da busca ou da troca de sentido
 let rotaVista='';const rotaBase=desenharRota;
