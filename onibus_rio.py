@@ -1111,6 +1111,23 @@ function textoSitu(){
 }
 let recebido=false;  // já chegou resposta para a linha pesquisada?
 const marcas=new Map();  // carro -> marcador, reaproveitado para não piscar
+// desliza o marcador até a nova posição do GPS, em vez de pular
+function deslizar(x,para){
+  if(x.alvo&&x.alvo[0]===para[0]&&x.alvo[1]===para[1])return;
+  x.alvo=para;cancelAnimationFrame(x.anim);
+  const de=x.m.getLatLng();
+  // salto grande, aba escondida ou pouco movimento pedido no aparelho: vai direto
+  if(document.hidden||mapa.distance(de,para)>800||matchMedia('(prefers-reduced-motion:reduce)').matches){x.m.setLatLng(para);return}
+  const inicio=performance.now();
+  const passo=agora=>{
+    if(!grupo.hasLayer(x.m))return;
+    const f=Math.max(0,Math.min(1,(agora-inicio)/DESLIZE));
+    x.m.setLatLng([de.lat+(para[0]-de.lat)*f,de.lng+(para[1]-de.lng)*f]);
+    if(f<1)x.anim=requestAnimationFrame(passo);
+  };
+  x.anim=requestAnimationFrame(passo);
+}
+const DESLIZE=10000;  // duração em milissegundos
 function desenhar(){
   const d=onibus.filter(o=>!sentido||o.sentido===sentido);
   const perto=eu&&d.length?d.reduce((a,b)=>mapa.distance(eu,[b.lat,b.lon])<mapa.distance(eu,[a.lat,a.lon])?b:a):null;
@@ -1129,7 +1146,7 @@ function desenhar(){
       x.m.bindPopup(caixaBus(o.carro,texto),{autoPan:false}).addTo(grupo);marcas.set(o.carro,x);
       continue;
     }
-    x.m.setLatLng([o.lat,o.lon]);x.m.setOpacity(opacity);
+    deslizar(x,[o.lat,o.lon]);x.m.setOpacity(opacity);
     if(x.html!==html){x.m.setIcon(icone());x.html=html}
     if(x.texto!==texto){x.m.setPopupContent(caixaBus(o.carro,texto));x.texto=texto}
   }
