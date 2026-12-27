@@ -694,17 +694,18 @@ def nominatim(q):
     ultima_local[0] = time.time()
     r = requests.get("https://nominatim.openstreetmap.org/search", timeout=8,
         headers={"User-Agent": "onibus-rio/1.0 (app pessoal)", "Accept-Language": "pt-BR"},
-        params={"q": q, "format": "jsonv2", "limit": 5, "bounded": 1,
+        params={"q": q, "format": "jsonv2", "limit": 10, "bounded": 1,
                 "viewbox": "-43.80,-22.74,-43.09,-23.09"})
     r.raise_for_status()
     return [{"nome": x["display_name"], "lat": float(x["lat"]), "lon": float(x["lon"])} for x in r.json()]
 
 
-def photon(q):
+def photon(q, perto_de=None):
     """Outro buscador do OpenStreetMap, que tolera nomes incompletos."""
     r = requests.get("https://photon.komoot.io/api/", timeout=8,
         headers={"User-Agent": "onibus-rio/1.0 (app pessoal)"},
-        params={"q": q, "limit": 5, "bbox": "-43.80,-23.09,-43.09,-22.74"})
+        params=dict({"q": q, "limit": 15, "bbox": "-43.80,-23.09,-43.09,-22.74"},
+                    **({"lat": perto_de[0], "lon": perto_de[1]} if perto_de else {})))
     r.raise_for_status()
     achados = []
     for f in r.json()["features"]:
@@ -726,27 +727,57 @@ def pontos_com_nome(q):
     return list(achados.values())[:5]
 
 
-def procurar_local(q):
-    """Endereço -> coordenadas. Tenta um buscador, depois outro, depois os nomes dos pontos."""
+def simplificar(t):
+    """Minúsculas, sem acento e sem pontuação."""
+    t = "".join(c for c in unicodedata.normalize("NFD", t.lower()) if not unicodedata.combining(c))
+    return " ".join(re.findall(r"[a-z0-9]+", t))
+
+
+GENERICAS = {"restaurante", "bar", "lanchonete", "loja", "padaria", "pizzaria",
+             "o", "a", "do", "da", "de", "no", "na", "em"}
+
+
+def procurar_local(q, perto_de=None):
+    """Lugar, comércio ou endereço -> coordenadas. Junta os buscadores e ordena."""
     q = q.strip()[:120]
+    chave = (q.lower(), perto_de and (round(perto_de[0], 2), round(perto_de[1], 2)))
     with trava_local:
-        if q.lower() in locais:
-            return locais[q.lower()]
-        erro = None
-        for buscador in (nominatim, photon):
+        if chave in locais:
+            return locais[chave]
+        achados, erro = [], None
+
+        def tentar(nome, busca):
+            nonlocal erro
             try:
-                achados = buscador(q)
+                achados.extend(busca())
             except Exception as e:
-                print(f"Busca de endereço ({buscador.__name__}) falhou:", e)
+                print(f"Busca de endereço ({nome}) falhou:", e)
                 erro = e
-                continue
-            if achados:
-                locais[q.lower()] = achados
-                return achados
-        achados = pontos_com_nome(q)
-        if not achados and erro:
+
+        tentar("photon", lambda: photon(q, perto_de))
+        tentar("nominatim", lambda: nominatim(q))
+        palavras = simplificar(q).split()
+        curtas = [w for w in palavras if w not in GENERICAS]
+        if not achados and curtas and curtas != palavras:  # "restaurante Fulano" -> "Fulano"
+            tentar("photon", lambda: photon(" ".join(curtas), perto_de))
+
+        def nota(x):  # primeiro quantas palavras batem, depois a distância
+            nome = simplificar(x["nome"])
+            bate = sum(w in nome for w in curtas or palavras)
+            return (-bate, metros(perto_de, (x["lat"], x["lon"])) if perto_de else 0)
+
+        unicos = []
+        for x in sorted(achados, key=nota):
+            if all(metros((x["lat"], x["lon"]), (u["lat"], u["lon"])) > 80 for u in unicos):
+                if perto_de:
+                    x = dict(x, dist=round(metros(perto_de, (x["lat"], x["lon"]))))
+                unicos.append(x)
+        unicos = unicos[:10] or pontos_com_nome(q)
+        if not unicos and erro:
             raise RuntimeError(erro)
-        return achados
+        if unicos and not erro:
+            locais[chave] = unicos
+        return unicos
 
 
 def cep_do_local(lat, lon):
@@ -950,7 +981,7 @@ h2::after{content:"";flex:1;height:1px;background:var(--borda)}
 <button type="button" id="redor" aria-label="Ônibus ao meu redor" aria-pressed="false">🚌</button><button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
 <div id="folha"><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><button type="button" id="embarcar" hidden>🚌 Estou nesse ônibus</button><div id="bordo" aria-live="polite" hidden></div><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">✏️ Renomear</button><button type="button" id="todas">🚏 Todas as linhas</button></div></div>
 <section id="tela" hidden><h1 id="titulo"></h1>
-<div id="ir" hidden><form id="onde"><input id="q" placeholder="Para onde?" aria-label="Destino" enterkeyhint="search"><button type="submit">Buscar</button></form>
+<div id="ir" hidden><form id="onde"><input id="q" placeholder="Lugar, restaurante ou endereço" aria-label="Destino" enterkeyhint="search"><button type="submit">Buscar</button></form>
 <button type="button" id="no-mapa">📍 Marcar destino no mapa</button><div id="dsalvos" class="destinos"></div><button type="button" id="favd" hidden></button></div>
 <button type="button" id="sem"></button>
 <p id="aviso" role="status"></p><div id="lista"></div></section>
@@ -1349,9 +1380,9 @@ async function calcular(baldear){
 }
 $('onde').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;$('q').blur();
   const v=tela('ir','Como chegar','Procurando o endereço…');
-  try{const d=await pedir('/local?q='+encodeURIComponent(q));if(v!==vez)return;
+  try{const c=eu?L.latLng(eu):mapa.getCenter(),d=await pedir('/local?q='+encodeURIComponent(q)+'&lat='+c.lat+'&lon='+c.lng);if(v!==vez)return;
     $('aviso').textContent=d.length?'Qual destes? (endereços © OpenStreetMap)':'Endereço não encontrado. Tente outro nome ou marque no mapa.';
-    d.forEach(x=>item(x.nome,'',()=>{destino=[x.lat,x.lon];nomeDestino=x.nome.split(',').slice(0,2).join(',');marcaD=marcaD||L.marker(destino).addTo(mapa);marcaD.setLatLng(destino);calcular()}));
+    d.forEach(x=>item(x.nome,x.dist===undefined?'':(x.dist<1000?x.dist+' m':(x.dist/1000).toFixed(1).replace('.',',')+' km')+(eu?' de você':' do centro do mapa'),()=>{destino=[x.lat,x.lon];nomeDestino=x.nome.split(',').slice(0,2).join(',');marcaD=marcaD||L.marker(destino).addTo(mapa);marcaD.setLatLng(destino);calcular()}));
   }catch(e){if(v===vez)$('aviso').textContent='A busca de endereço falhou. Marque o destino no mapa.'}
 };
 $('no-mapa').onclick=()=>marcar('destino','Toque no mapa no seu destino.');
@@ -1605,7 +1636,7 @@ class App(BaseHTTPRequestHandler):
         if url.path in ("/perto", "/ponto", "/ir", "/local", "/cep"):
             try:
                 if url.path == "/local":
-                    dados = procurar_local(q["q"])
+                    dados = procurar_local(q["q"], (float(q["lat"]), float(q["lon"])) if "lat" in q and "lon" in q else None)
                 elif url.path == "/cep":
                     dados = cep_do_local(float(q["lat"]), float(q["lon"]))
                 elif not pontos_idx:
