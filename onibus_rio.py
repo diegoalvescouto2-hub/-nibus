@@ -1093,11 +1093,11 @@ dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;
 #tela-fav nav small{display:block;font-weight:500;color:var(--fraco);margin-top:4px}
 #pts:empty::after{content:"Toque em um ponto da rota e salve."!important}
 #guardar{width:100%;margin-bottom:8px}.cep button{display:block;width:100%;min-height:40px}
-#folha:has(#painel:not([hidden])){max-height:56vh}#folha:has(#painel:not([hidden])) :is(#s,#atalhos){display:none}
+#folha:has(#painel:not([hidden])){max-height:56vh}#folha:has(#painel:not([hidden])) #s{display:none}
 #painel .nome{display:block;font-size:22px;font-weight:800;padding:4px 0}
 #painel .partida{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;text-align:left;border-bottom:1px solid var(--borda)}
 #painel .partida b{background:#ffc400;color:#14213d;border-radius:8px;padding:3px 9px}#painel .partida span{flex:1}
-#painel .partida strong{font-size:26px}#painel .partida:first-of-type strong{font-size:42px}
+#painel .quando{flex:none!important;text-align:right}#painel .quando strong{display:block;font-size:24px}#painel .quando small{color:var(--fraco)}#painel>small{display:block}#painel .ativar{margin-top:8px;padding:11px 14px;border-radius:12px;background:#ffc400;color:#14213d}
 </style></head><body>
 <div id="mapa"></div>
 <div id="topo"><div id="letreiro" role="button" tabindex="0" title="Trocar sentido" hidden><b></b></div><form id="f"><input id="l" placeholder="Qual linha?" aria-label="Número da linha" enterkeyhint="search">
@@ -1450,7 +1450,7 @@ function localizar(){return new Promise((ok,erro)=>{
   if(!navigator.geolocation||!isSecureContext)return erro();
   navigator.geolocation.getCurrentPosition(p=>{acompanhar();ok([p.coords.latitude,p.coords.longitude])},erro,{enableHighAccuracy:true,timeout:10000});
 })}
-function marcar(qual,titulo){aba('mapa');marcando=qual;$('s').textContent=titulo}
+function marcar(qual,titulo){aba('mapa');marcando=qual;$('s').textContent=titulo;painel()}
 function definirChegada(p,nome){
   destino=p;nomeDestino=nome;$('q').value=nome||'Ponto marcado no mapa';
   marcaD=marcaD||L.marker(p).addTo(mapa);marcaD.setLatLng(p);
@@ -1577,7 +1577,7 @@ $('x').onclick=()=>{
   $('s').textContent='Digite o número da linha para começar.';$('l').focus();
 };
 setInterval(()=>{if(vendo)verPonto(vendo,true)},20000);
-$('a-mapa').onclick=()=>aba('mapa');$('a-fav').onclick=()=>aba('fav');
+$('a-mapa').onclick=()=>{aba('mapa');painel()};$('a-fav').onclick=()=>aba('fav');
 new ResizeObserver(()=>document.documentElement.style.setProperty('--folha',$('folha').offsetHeight+'px')).observe($('folha'));
 async function buscar(n,alvo){
   aba('mapa');$('l').blur();
@@ -1780,31 +1780,57 @@ async function verFavorito(g){
     verPonto(x.id);
   }catch(e){tela('ponto',x.apelido,'Não achei este ponto agora. Tente de novo.')}
 }
-// painel de partidas: todas as linhas do ponto favorito, já na tela inicial
-let painelN=null,painelVez=0;
+// painel de partidas na tela inicial: o ponto mais perto de você (ou um favorito, se escolhido)
+let painelN=null,painelVez=0,semLocal=false;
+const relogio=m=>new Date(Date.now()+m*60000).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
 async function painel(){
   const e=$('painel'),v=++painelVez;
-  if(linha||!pts.length){e.hidden=true;return}
-  // o ponto escolhido; sem escolha, o mais perto de você
-  const x=pts[painelN]||(eu?pts.reduce((a,b)=>mapa.distance(eu,[b.lat,b.lon])<mapa.distance(eu,[a.lat,a.lon])?b:a):pts[0]);
-  const titulo=el('button',x.apelido+(pts.length>1?' ▾':''));titulo.className='nome';
-  titulo.onclick=()=>{painelN=(pts.indexOf(x)+1)%pts.length;painel()};
-  if(e.dataset.p!==x.apelido){e.dataset.p=x.apelido;e.replaceChildren(titulo,el('small','Buscando chegadas…'))}
+  // some quando o rodapé precisa mostrar outra mensagem
+  if(linha||marcando||$('redor').getAttribute('aria-pressed')==='true'){e.hidden=true;return}
+  const fav=painelN===null?null:pts[painelN];
+  const titulo=el('button');titulo.className='nome';
+  // tocar no nome alterna: mais perto -> favoritos -> mais perto
+  titulo.onclick=()=>{const n=painelN===null?0:painelN+1;painelN=n<pts.length?n:null;painel()};
+  const avisar=(nome,texto,...extra)=>{titulo.textContent=nome+(pts.length?' ▾':'');e.dataset.p='';e.replaceChildren(titulo,el('small',texto),...extra)};
   e.hidden=false;
+  if(!fav&&!eu){
+    const b=el('button','Ativar minha localização');b.className='ativar';
+    b.onclick=()=>{semLocal=false;painel();ativarLocal()};
+    avisar('Ponto mais perto',semLocal?'Sem acesso à sua localização. Ela só funciona em localhost ou HTTPS, com permissão.':'Procurando você…',...(semLocal?[b]:[]));return;
+  }
   try{
-    if(!x.id){const p=await paradaEm(x.lat,x.lon);if(!p)throw 0;x.id=p.id;gravar();return}
-    const d=await pedir('/ponto?id='+encodeURIComponent(x.id)+filtro());if(v!==painelVez||linha)return;
-    const nos=[titulo];
-    if(!d.gps)nos.push(el('small','GPS indisponível agora.'));
+    let id,dist;
+    if(fav){
+      if(!fav.id){const p=await paradaEm(fav.lat,fav.lon);if(!p)throw 0;fav.id=p.id;gravar()}
+      id=fav.id;
+    }else{
+      const perto=await pedir(`/perto?lat=${eu[0]}&lon=${eu[1]}`+filtro());if(v!==painelVez)return;
+      if(!perto.length){avisar('Ponto mais perto','Nenhum ponto a até 800 m de você.');return}
+      ({id,dist}=perto[0]);
+    }
+    if(e.dataset.p!==id)avisar(fav?fav.apelido:'Ponto mais perto','Buscando chegadas…');
+    const d=await pedir('/ponto?id='+encodeURIComponent(id)+filtro());if(v!==painelVez)return;
+    e.dataset.p=id;
+    titulo.textContent=(fav?fav.apelido:d.nome)+(pts.length?' ▾':'');
+    const nos=[titulo,el('small',fav?'Ponto favorito':`Mais perto de você · ${dist} m em linha reta`)];
+    if(!d.gps)nos.push(el('small','GPS dos ônibus indisponível agora.'));
+    // quem tem previsão vem primeiro; o servidor já ordena pela chegada
     for(const l of d.linhas){
       const b=el('button');b.className='partida';
-      b.append(el('b',l.linha),el('span',l.destino),el('strong',l.min.length?(l.min[0]<1?'Já':l.min[0]+'′'):'–'));
+      const quando=el('span');quando.className='quando';
+      quando.append(el('strong',l.min.length?(l.min[0]<1?'Já':l.min[0]+' min'):'–'),
+        el('small',l.min.length?l.min.map(relogio).join(' · '):'sem previsão'));
+      b.append(el('b',l.linha),el('span',l.destino),quando);
       b.onclick=()=>buscar(l.linha,{sentido:l.sentido,lat:d.lat,lon:d.lon});nos.push(b);
     }
     trocar(e,nos);
-  }catch(err){if(v===painelVez&&!e.querySelector('.partida'))e.replaceChildren(titulo,el('small','Não consegui buscar as chegadas.'))}
+  }catch(err){if(v===painelVez&&!e.querySelector('.partida'))avisar(fav?fav.apelido:'Ponto mais perto','Não consegui buscar as chegadas.')}
+}
+function ativarLocal(){
+  localizar().then(p=>{eu=eu||p;semLocal=false;painel()}).catch(()=>{semLocal=true;painel()});
 }
 setInterval(()=>{if(!document.hidden&&!linha)painel()},20000);
+painel();ativarLocal();
 // atualiza o que já está na tela, sem apagar e recriar (evita piscar)
 function trocar(pai,novos){
   novos.forEach((n,i)=>{
@@ -1845,7 +1871,7 @@ function alternarRedor(liga){
   if(eu){mapa.setView(eu,15);verRedor()}
   else localizar().then(p=>{if(!redor)return;mapa.setView(p,15);verRedor()}).catch(()=>{$('s').textContent='Sem sua localização: mostrando em volta do centro do mapa.';verRedor()});
 }
-$('redor').onclick=()=>alternarRedor(!redor);
+$('redor').onclick=()=>{alternarRedor(!redor);painel()};
 setInterval(verRedor,20000);
 // tutorial: [elemento apontado, título, texto]
 const passos=[
