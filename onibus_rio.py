@@ -1061,7 +1061,7 @@ h2::after{content:"";flex:1;height:1px;background:var(--borda)}
 #f{gap:2px}#menu{width:36px;height:40px}#topo:has(#tr.on) #menu{background:#ffc400;color:#14213d;border-radius:99px}
 #menubox{margin:8px 0 0 auto;width:210px;background:var(--cartao);border-radius:18px;padding:6px;box-shadow:var(--sombra)}
 #menubox button{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:0 12px;border-radius:12px}#menubox .on{background:#ffc400;color:#14213d}
-#folha{transition:height .25s;padding-top:0}#folha::before{display:none}
+#folha{padding-top:0;overflow-anchor:none}#folha::before{display:none}
 #puxa{position:sticky;top:0;z-index:2;display:block;width:100%;height:26px;background:var(--cartao);touch-action:none;cursor:grab}
 #puxa::after{content:"";display:block;width:44px;height:5px;border-radius:5px;background:#9aa3b8;margin:auto}
 #s{display:flex;flex-wrap:wrap;gap:6px}#s span{background:var(--suave);color:var(--texto);border-radius:10px;padding:5px 9px}
@@ -1079,7 +1079,7 @@ dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;
 #todas::before{-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M6 22V3h12v8H6'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M6 22V3h12v8H6'/%3E%3C/svg%3E") center/contain no-repeat}
 #no-mapa::before{-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M12 22s7-7 7-13a7 7 0 0 0-14 0c0 6 7 13 7 13z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M12 22s7-7 7-13a7 7 0 0 0-14 0c0 6 7 13 7 13z'/%3E%3C/svg%3E") center/contain no-repeat}
 #topo.escolhido:not(.abrir) #dirs{display:none}#letreiro{cursor:pointer}
-#folha:not(.tudo) #s span:nth-child(n+2),#folha:not(.tudo):has(.chegadas) #s,#folha:not(.tudo) #acoes{display:none}
+#folha:not(.tudo) #s span:nth-child(n+2),#folha:not(.tudo):has(#prev:not([hidden]) .chegadas) #s,#folha:not(.tudo) #acoes{display:none}
 #mais{display:none;width:100%;min-height:36px;margin-top:4px;color:var(--fraco)}#folha:has(#prev:not([hidden])) #mais{display:block}
 .chegadas{margin-top:6px}.chegadas div{padding:6px}.chegadas div:first-child{display:flex;align-items:baseline;justify-content:center;gap:10px}.chegadas div:first-child b{font-size:38px}
 #embarcar{margin-top:6px}.leaflet-control-attribution{font-size:9px}
@@ -1340,7 +1340,7 @@ function previsao(){
     return {carro:o.carro,min:Math.max(0,Math.round(((ponto.m-o.m)/v-(Date.now()/1000-o.hora))/60))}}).sort((a,b)=>a.min-b.min).slice(0,3);
   const caixa=document.createElement('div'),cria=(tag,texto)=>{const e=document.createElement(tag);e.textContent=texto;return e};
   caixa.replaceChildren(cria('div',marcado?marcado.apelido:ponto.nome));
-  const mostrar=()=>{if($('prev').innerHTML!==caixa.innerHTML){$('prev').replaceChildren(...caixa.childNodes);virar()}};
+  const mostrar=()=>{if($('prev').innerHTML!==caixa.innerHTML){trocar($('prev'),[...caixa.childNodes]);virar()}};
   if(!t.length){caixa.append(cria('small','Sem previsão agora.'));mostrar();return}
   const cartoes=cria('div','');cartoes.className='chegadas';
   for(const x of t){const c=cria('div','');c.append(cria('b',x.min<1?'Já':'~'+x.min),cria('small',(x.min<1?'chegando':'min')+' · '+x.carro));cartoes.append(c)}
@@ -1484,6 +1484,7 @@ async function verPonto(id,atualizando){
     g.onclick=async()=>{if(fav){pts=pts.filter(x=>x!==fav);gravar()}else await salvarPonto({id,nome:d.nome,lat:d.lat,lon:d.lon});if(v===vez)verPonto(id,true)};
     $('aviso').textContent=d.gps?'Previsões estimadas pelo GPS.':'GPS indisponível agora. Linhas deste ponto:';
     // se as linhas são as mesmas, troca só os minutos, sem recriar os cards
+    d.linhas.sort((a,b)=>a.linha.localeCompare(b.linha,'pt-BR',{numeric:true})||a.destino.localeCompare(b.destino));
     const chave=JSON.stringify(d.linhas.map(x=>[x.linha,x.destino,x.sentido])),cards=$('lista').children;
     if(atualizando&&$('lista').dataset.chave===chave&&cards.length===d.linhas.length){
       d.linhas.forEach((x,i)=>{const s=cards[i].querySelector('small'),t=tempo(x.min);if(s.textContent!==t)s.textContent=t});return}
@@ -1776,16 +1777,28 @@ async function painel(){
   try{
     if(!x.id){const p=await paradaEm(x.lat,x.lon);if(!p)throw 0;x.id=p.id;gravar();return}
     const d=await pedir('/ponto?id='+encodeURIComponent(x.id)+filtro());if(v!==painelVez||linha)return;
-    e.replaceChildren(titulo);
-    if(!d.gps)e.append(el('small','GPS indisponível agora.'));
+    const nos=[titulo];
+    if(!d.gps)nos.push(el('small','GPS indisponível agora.'));
     for(const l of d.linhas){
       const b=el('button');b.className='partida';
       b.append(el('b',l.linha),el('span',l.destino),el('strong',l.min.length?(l.min[0]<1?'Já':l.min[0]+'′'):'–'));
-      b.onclick=()=>buscar(l.linha,{sentido:l.sentido,lat:d.lat,lon:d.lon});e.append(b);
+      b.onclick=()=>buscar(l.linha,{sentido:l.sentido,lat:d.lat,lon:d.lon});nos.push(b);
     }
-  }catch(err){if(v===painelVez)e.replaceChildren(titulo,el('small','Não consegui buscar as chegadas.'))}
+    trocar(e,nos);
+  }catch(err){if(v===painelVez&&!e.querySelector('.partida'))e.replaceChildren(titulo,el('small','Não consegui buscar as chegadas.'))}
 }
 setInterval(()=>{if(!document.hidden&&!linha)painel()},20000);
+// atualiza o que já está na tela, sem apagar e recriar (evita piscar)
+function trocar(pai,novos){
+  novos.forEach((n,i)=>{
+    const a=pai.childNodes[i];
+    if(!a)pai.append(n);
+    else if(a.nodeName!==n.nodeName||a.className!==n.className)a.replaceWith(n);
+    else if(a.nodeType===3){if(a.data!==n.data)a.data=n.data}
+    else{a.onclick=n.onclick;trocar(a,[...n.childNodes])}
+  });
+  while(pai.childNodes.length>novos.length)pai.lastChild.remove();
+}
 // a rota se desenha depois da busca ou da troca de sentido
 let rotaVista='';const rotaBase=desenharRota;
 desenharRota=()=>{rotaBase();const k=linha+sentido+Object.keys(formas);if(k===rotaVista||parado())return;rotaVista=k;
