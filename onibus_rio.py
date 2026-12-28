@@ -969,8 +969,8 @@ h1{font-size:28px;margin:0 0 16px}h2{font-size:13px;text-transform:uppercase;col
 #lista{display:grid;gap:8px;margin-top:12px}
 #tela button{text-align:left;padding:14px 16px;background:var(--suave);border-radius:16px;font-size:16px}
 #tela button small{display:block;font-weight:500;color:var(--fraco);margin-top:4px}
-#onde{display:flex;border-radius:16px;box-shadow:none;background:var(--suave);margin-bottom:8px}
-#tela #onde button{width:auto;padding:8px 14px;background:#ffc400;color:#14213d}
+.onde{display:flex;border-radius:16px;box-shadow:none;background:var(--suave);margin-bottom:8px}
+#tela .onde button{width:auto;padding:8px 14px;background:#ffc400;color:#14213d}
 #x{width:32px;height:40px}
 #tela-fav nav{display:grid;gap:8px;overflow:visible}
 #tela-fav nav:empty{display:block;color:var(--fraco)}
@@ -1000,8 +1000,8 @@ html,body,button,input{font-family:Barlow,system-ui,sans-serif}
 body{font-size:16px}
 button{font-size:15px;transition:background .15s,transform .1s}
 button:focus-visible{outline:3px solid #2a7fff;outline-offset:2px}
-#f,#onde{border:2px solid transparent}
-#f:focus-within,#onde:focus-within{border-color:#ffc400}
+#f,.onde{border:2px solid transparent}
+#f:focus-within,.onde:focus-within{border-color:#ffc400}
 #f{box-shadow:var(--sombra)}
 #dirs{flex-wrap:wrap;overflow:visible;gap:6px;padding:6px;border-radius:20px;box-shadow:var(--sombra)}
 #dirs button{flex:1 1 40%;white-space:normal;line-height:1.2;min-height:42px;border-radius:14px;background:var(--suave)}
@@ -1035,9 +1035,9 @@ h2::after{content:"";flex:1;height:1px;background:var(--borda)}
 #tela #lista button.acao{background:var(--suave);box-shadow:none}
 .selos{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 .selos span{background:#ffc400;color:#14213d;border:2px solid #14213d;border-radius:8px;padding:1px 9px;font-weight:800;font-size:14px}
-#sem,#no-mapa{width:100%;margin-top:4px}
-#tela #onde{border:2px solid var(--borda)}
-#tela #onde button{border:0}
+#sem,#no-mapa,#partida-mapa,#partida-eu{width:100%;margin-top:4px}
+#tela .onde{border:2px solid var(--borda)}
+#tela .onde button{border:0}
 #tela-fav nav button{position:relative;padding:16px 36px 16px 16px;border:1px solid var(--borda);border-left:6px solid #ffc400;background:var(--cartao)}
 #dsalvos button{width:100%}
 #tela-fav nav:empty{padding:14px;border:2px dashed var(--borda);border-radius:16px}
@@ -1106,8 +1106,10 @@ dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;
 <div id="fabs"><button type="button" id="redor" aria-label="Ônibus ao meu redor" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 17V6q0-3 7-3t7 3v11zM5 11h14M8 17v3M16 17v3M8 14h1M15 14h1"/></svg></button><button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
 <div id="folha"><button type="button" id="puxa" aria-label="Mudar a altura do painel"></button><div id="atalhos"></div><div id="painel" hidden></div><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><button type="button" id="embarcar" hidden>Estou nesse ônibus</button><div id="bordo" aria-live="polite" hidden></div><button type="button" id="mais">Mais detalhes</button><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">Renomear</button><button type="button" id="todas">Todas as linhas</button></div></div>
 <section id="tela" hidden><h1 id="titulo"></h1>
-<div id="ir" hidden><form id="onde"><input id="q" placeholder="Lugar, restaurante ou endereço" aria-label="Destino" enterkeyhint="search"><button type="submit">Buscar</button></form>
-<button type="button" id="no-mapa">Marcar destino no mapa</button><div id="dsalvos" class="destinos"></div><button type="button" id="favd" hidden></button></div>
+<div id="ir" hidden><form id="de" class="onde"><input id="qp" placeholder="Partida: minha localização" aria-label="Local de partida" enterkeyhint="search"><button type="submit">Buscar</button></form>
+<form id="onde" class="onde"><input id="q" placeholder="Chegada: lugar ou endereço" aria-label="Local de chegada" enterkeyhint="search"><button type="submit">Buscar</button></form>
+<button type="button" id="partida-mapa">Marcar partida no mapa</button><button type="button" id="partida-eu" hidden>Sair da minha localização</button>
+<button type="button" id="no-mapa">Marcar chegada no mapa</button><div id="dsalvos" class="destinos"></div><button type="button" id="favd" hidden></button></div>
 <button type="button" id="sem"></button>
 <button type="button" id="guardar" hidden></button><p id="aviso" role="status"></p><div id="lista"></div></section>
 <section id="tela-fav" hidden><h1>Favoritos</h1><h2>Meus pontos</h2><nav id="pts"></nav><h2>Meus destinos</h2><nav id="dfav"></nav></section>
@@ -1164,7 +1166,7 @@ const salvo=()=>ponto&&pts.find(x=>x.id&&x.id===ponto.id||x.lat===ponto.lat&&x.l
 function gravar(){try{localStorage.setItem('pontos',JSON.stringify(pts))}catch(e){}menus();previsao()}
 let dests=[],nomeDestino='';try{dests=JSON.parse(localStorage.getItem('destinos'))||[]}catch(e){}
 const destSalvo=()=>destino&&dests.find(x=>x.lat===destino[0]&&x.lon===destino[1]);
-function irPara(x){destino=[x.lat,x.lon];nomeDestino=x.apelido;marcaD=marcaD||L.marker(destino).addTo(mapa);marcaD.setLatLng(destino);calcular()}
+function irPara(x){definirChegada([x.lat,x.lon],x.apelido);calcular()}
 const camadaPts=L.layerGroup().addTo(mapa);
 // marca no mapa os pontos salvos; o mesmo lugar salvo para várias linhas vira um só alfinete
 function marcarFavoritos(){
@@ -1449,10 +1451,20 @@ function localizar(){return new Promise((ok,erro)=>{
   navigator.geolocation.getCurrentPosition(p=>{acompanhar();ok([p.coords.latitude,p.coords.longitude])},erro,{enableHighAccuracy:true,timeout:10000});
 })}
 function marcar(qual,titulo){aba('mapa');marcando=qual;$('s').textContent=titulo}
+function definirChegada(p,nome){
+  destino=p;nomeDestino=nome;$('q').value=nome||'Ponto marcado no mapa';
+  marcaD=marcaD||L.marker(p).addTo(mapa);marcaD.setLatLng(p);
+}
+// p=null volta a sair da localização do aparelho
+function definirPartida(p,nome){
+  origem=p;$('qp').value=p?nome||'Ponto marcado no mapa':'';$('partida-eu').hidden=!p;
+  if(!p){if(marcaO){marcaO.remove();marcaO=null}return}
+  marcaO=marcaO||L.marker(p,{interactive:false}).addTo(mapa);marcaO.setIcon(simbolo('Saída'));marcaO.setLatLng(p);
+}
 mapa.on('click',e=>{
   if(!marcando)return;const p=[e.latlng.lat,e.latlng.lng],qual=marcando;
-  if(qual==='destino'){destino=p;nomeDestino='';marcaD=marcaD||L.marker(p).addTo(mapa);marcaD.setLatLng(p);calcular()}
-  else{origem=p;marcaO=marcaO||L.marker(p,{interactive:false}).addTo(mapa);marcaO.setIcon(simbolo(eu?'Saída':'Você'));marcaO.setLatLng(p);qual==='perto'?pontosPerto():calcular()}
+  if(qual==='destino'){definirChegada(p,'');calcular()}
+  else{definirPartida(p,'');qual==='perto'?pontosPerto():calcular()}
 });
 let sem=false;try{sem=localStorage.getItem('sem')==='1'}catch(e){}
 const filtro=()=>sem?'&sem=1':'';
@@ -1518,11 +1530,11 @@ async function calcular(baldear){
   baldear=baldear===true;
   const v=tela('ir','Como chegar',baldear?'Procurando com baldeação…':'Procurando linhas diretas…');
   menus();
-  if(!destino){$('aviso').textContent='Digite um endereço ou marque o destino no mapa.';return}
+  if(!destino){$('aviso').textContent='Digite o local de chegada ou marque no mapa.';return}
   let p=origem;
   if(!p)try{p=await localizar()}catch(e){
     if(v!==vez)return;
-    $('aviso').textContent='Sem acesso à sua localização.';item('Marcar de onde saio no mapa','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));return}
+    $('aviso').textContent='Sem acesso à sua localização. Digite o local de partida ou marque no mapa.';item('Marcar de onde saio no mapa','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));return}
   try{const u=`/ir?lat=${p[0]}&lon=${p[1]}&dlat=${destino[0]}&dlon=${destino[1]}`+filtro();
     let d=await pedir(u+(baldear?'&bald=1':''));if(v!==vez)return;
     if(!d.length&&!baldear){baldear=true;d=await pedir(u+'&bald=1');if(v!==vez)return}
@@ -1542,14 +1554,19 @@ async function calcular(baldear){
     item('Mudar de onde saio','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));
   }catch(e){if(v===vez)$('aviso').textContent='Não consegui calcular. Tente de novo.'}
 }
-$('onde').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;$('q').blur();
-  const v=tela('ir','Como chegar','Procurando o endereço…');
+async function procurarEndereco(campo,escolher){
+  const q=$(campo).value.trim();if(!q)return;$(campo).blur();
+  const v=tela('ir','Como chegar',campo==='qp'?'Procurando o local de partida…':'Procurando o local de chegada…');
   try{const c=eu?L.latLng(eu):mapa.getCenter(),d=await pedir('/local?q='+encodeURIComponent(q)+'&lat='+c.lat+'&lon='+c.lng);if(v!==vez)return;
-    $('aviso').textContent=d.length?'Qual destes? (endereços © OpenStreetMap)':'Endereço não encontrado. Tente outro nome ou marque no mapa.';
-    d.forEach(x=>item(x.nome,x.dist===undefined?'':(x.dist<1000?x.dist+' m':(x.dist/1000).toFixed(1).replace('.',',')+' km')+(eu?' de você':' do centro do mapa'),()=>{destino=[x.lat,x.lon];nomeDestino=x.nome.split(',').slice(0,2).join(',');marcaD=marcaD||L.marker(destino).addTo(mapa);marcaD.setLatLng(destino);calcular()}));
-  }catch(e){if(v===vez)$('aviso').textContent='A busca de endereço falhou. Marque o destino no mapa.'}
-};
-$('no-mapa').onclick=()=>marcar('destino','Toque no mapa no seu destino.');
+    $('aviso').textContent=d.length?(campo==='qp'?'De onde você sai?':'Para onde você vai?')+' (endereços © OpenStreetMap)':'Endereço não encontrado. Tente outro nome ou marque no mapa.';
+    d.forEach(x=>item(x.nome,x.dist===undefined?'':(x.dist<1000?x.dist+' m':(x.dist/1000).toFixed(1).replace('.',',')+' km')+(eu?' de você':' do centro do mapa'),()=>{escolher([x.lat,x.lon],x.nome.split(',').slice(0,2).join(','));calcular()}));
+  }catch(e){if(v===vez)$('aviso').textContent='A busca de endereço falhou. Marque o local no mapa.'}
+}
+$('de').onsubmit=e=>{e.preventDefault();if($('qp').value.trim())procurarEndereco('qp',definirPartida);else{definirPartida(null);calcular()}};
+$('onde').onsubmit=e=>{e.preventDefault();procurarEndereco('q',definirChegada)};
+$('partida-mapa').onclick=()=>marcar('origem','Toque no mapa de onde você vai sair.');
+$('partida-eu').onclick=()=>{definirPartida(null);calcular()};
+$('no-mapa').onclick=()=>marcar('destino','Toque no mapa onde você quer chegar.');
 $('a-perto').onclick=pontosPerto;$('a-ir').onclick=()=>calcular();
 $('todas').onclick=()=>verPonto(ponto.id);
 $('l').oninput=()=>{$('x').hidden=!$('l').value};
