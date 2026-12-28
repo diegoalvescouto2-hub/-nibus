@@ -1094,6 +1094,10 @@ dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;
 #pts:empty::after{content:"Toque em um ponto da rota e salve."!important}
 #guardar{width:100%;margin-bottom:8px}.cep button{display:block;width:100%;min-height:40px}
 #folha:has(#painel:not([hidden])){max-height:56vh}#folha:has(#painel:not([hidden])) #s{display:none}
+#inicio .onde{margin:0}#inicio input{flex:1;min-width:0;border:0;background:none;color:inherit;font:inherit;padding:10px 14px}
+#inicio .onde button{padding:8px 14px;border-radius:14px;background:#ffc400;color:#14213d}
+#ini-res{display:grid;gap:6px;margin-top:6px}#ini-res:empty{display:none}#ini-res button{text-align:left;padding:10px 12px;border-radius:12px;background:var(--suave)}
+.ini-acoes{display:flex;gap:8px;margin:8px 0}.ini-acoes button{flex:1;min-height:40px;border-radius:12px;background:var(--suave)}
 #painel .nome{display:block;font-size:22px;font-weight:800;padding:4px 0}
 #painel .partida{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;text-align:left;border-bottom:1px solid var(--borda)}
 #painel .partida b{background:#ffc400;color:#14213d;border-radius:8px;padding:3px 9px}#painel .partida span{flex:1}
@@ -1104,7 +1108,8 @@ dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;
 <button type="button" id="x" aria-label="Limpar busca" hidden>✕</button><button type="button" id="fav" aria-label="Favoritar linha">☆</button><button type="submit" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></svg></button><button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></form>
 <div id="menubox" hidden><button type="button" id="tr" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 3h8v18H8zM12 7h.01M12 12h.01M12 17h.01"/></svg>Trânsito</button><button type="button" id="mp"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg>Estilo do mapa</button><button type="button" id="ajuda"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4 3q-1 .5-1 2M12 18h.01"/></svg>Ajuda</button></div><nav id="favs" aria-label="Linhas favoritas"></nav><nav id="dirs"></nav><nav id="estilos" hidden></nav><p id="lenda" role="status" hidden></p></div>
 <div id="fabs"><button type="button" id="redor" aria-label="Ônibus ao meu redor" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 17V6q0-3 7-3t7 3v11zM5 11h14M8 17v3M16 17v3M8 14h1M15 14h1"/></svg></button><button type="button" id="eu" aria-label="Onde estou"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
-<div id="folha"><button type="button" id="puxa" aria-label="Mudar a altura do painel"></button><div id="atalhos"></div><div id="painel" hidden></div><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><button type="button" id="embarcar" hidden>Estou nesse ônibus</button><div id="bordo" aria-live="polite" hidden></div><button type="button" id="mais">Mais detalhes</button><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">Renomear</button><button type="button" id="todas">Todas as linhas</button></div></div>
+<div id="folha"><button type="button" id="puxa" aria-label="Mudar a altura do painel"></button><div id="atalhos"></div><div id="inicio" hidden><form id="ini" class="onde"><input id="qi" placeholder="Partida: minha localização" aria-label="Local de partida" enterkeyhint="search"><button type="submit">Buscar</button></form>
+<div id="ini-res" role="status"></div><div class="ini-acoes"><button type="button" id="ini-mapa">Marcar no mapa</button><button type="button" id="ini-eu" hidden>Usar minha localização</button></div></div><div id="painel" hidden></div><p id="s" role="status">Digite o número da linha para começar.</p><div id="prev" role="status" hidden></div><button type="button" id="embarcar" hidden>Estou nesse ônibus</button><div id="bordo" aria-live="polite" hidden></div><button type="button" id="mais">Mais detalhes</button><div id="acoes" hidden><button type="button" id="salvar"></button><button type="button" id="renomear">Renomear</button><button type="button" id="todas">Todas as linhas</button></div></div>
 <section id="tela" hidden><h1 id="titulo"></h1>
 <div id="ir" hidden><form id="de" class="onde"><input id="qp" placeholder="Partida: minha localização" aria-label="Local de partida" enterkeyhint="search"><button type="submit">Buscar</button></form>
 <form id="onde" class="onde"><input id="q" placeholder="Chegada: lugar ou endereço" aria-label="Local de chegada" enterkeyhint="search"><button type="submit">Buscar</button></form>
@@ -1457,14 +1462,14 @@ function definirChegada(p,nome){
 }
 // p=null volta a sair da localização do aparelho
 function definirPartida(p,nome){
-  origem=p;$('qp').value=p?nome||'Ponto marcado no mapa':'';$('partida-eu').hidden=!p;
+  origem=p;$('qp').value=$('qi').value=p?nome||'Ponto marcado no mapa':'';$('partida-eu').hidden=$('ini-eu').hidden=!p;painelN=null;
   if(!p){if(marcaO){marcaO.remove();marcaO=null}return}
   marcaO=marcaO||L.marker(p,{interactive:false}).addTo(mapa);marcaO.setIcon(simbolo('Saída'));marcaO.setLatLng(p);
 }
 mapa.on('click',e=>{
   if(!marcando)return;const p=[e.latlng.lat,e.latlng.lng],qual=marcando;
   if(qual==='destino'){definirChegada(p,'');calcular()}
-  else{definirPartida(p,'');qual==='perto'?pontosPerto():calcular()}
+  else{definirPartida(p,'');if(qual==='inicio'){aba('mapa');mostrarPartida()}else qual==='perto'?pontosPerto():calcular()}
 });
 let sem=false;try{sem=localStorage.getItem('sem')==='1'}catch(e){}
 const filtro=()=>sem?'&sem=1':'';
@@ -1786,17 +1791,18 @@ const relogio=m=>new Date(Date.now()+m*60000).toLocaleTimeString('pt-BR',{hour:'
 async function painel(){
   const e=$('painel'),v=++painelVez;
   // some quando o rodapé precisa mostrar outra mensagem
-  if(linha||marcando||$('redor').getAttribute('aria-pressed')==='true'){e.hidden=true;return}
+  if(linha||marcando||$('redor').getAttribute('aria-pressed')==='true'){e.hidden=$('inicio').hidden=true;return}
   const fav=painelN===null?null:pts[painelN];
   const titulo=el('button');titulo.className='nome';
   // tocar no nome alterna: mais perto -> favoritos -> mais perto
   titulo.onclick=()=>{const n=painelN===null?0:painelN+1;painelN=n<pts.length?n:null;painel()};
   const avisar=(nome,texto,...extra)=>{titulo.textContent=nome+(pts.length?' ▾':'');e.dataset.p='';e.replaceChildren(titulo,el('small',texto),...extra)};
-  e.hidden=false;
-  if(!fav&&!eu){
+  e.hidden=$('inicio').hidden=false;
+  const de=origem||eu;
+  if(!fav&&!de){
     const b=el('button','Ativar minha localização');b.className='ativar';
     b.onclick=()=>{semLocal=false;painel();ativarLocal()};
-    avisar('Ponto mais perto',semLocal?'Sem acesso à sua localização. Ela só funciona em localhost ou HTTPS, com permissão.':'Procurando você…',...(semLocal?[b]:[]));return;
+    avisar('Ponto mais perto',semLocal?'Sem acesso à sua localização. Digite um local de partida acima.':'Procurando você…',...(semLocal?[b]:[]));return;
   }
   try{
     let id,dist;
@@ -1804,15 +1810,15 @@ async function painel(){
       if(!fav.id){const p=await paradaEm(fav.lat,fav.lon);if(!p)throw 0;fav.id=p.id;gravar()}
       id=fav.id;
     }else{
-      const perto=await pedir(`/perto?lat=${eu[0]}&lon=${eu[1]}`+filtro());if(v!==painelVez)return;
-      if(!perto.length){avisar('Ponto mais perto','Nenhum ponto a até 800 m de você.');return}
+      const perto=await pedir(`/perto?lat=${de[0]}&lon=${de[1]}`+filtro());if(v!==painelVez)return;
+      if(!perto.length){avisar('Ponto mais perto',origem?'Nenhum ponto a até 800 m do local de partida.':'Nenhum ponto a até 800 m de você.');return}
       ({id,dist}=perto[0]);
     }
     if(e.dataset.p!==id)avisar(fav?fav.apelido:'Ponto mais perto','Buscando chegadas…');
     const d=await pedir('/ponto?id='+encodeURIComponent(id)+filtro());if(v!==painelVez)return;
     e.dataset.p=id;
     titulo.textContent=(fav?fav.apelido:d.nome)+(pts.length?' ▾':'');
-    const nos=[titulo,el('small',fav?'Ponto favorito':`Mais perto de você · ${dist} m em linha reta`)];
+    const nos=[titulo,el('small',fav?'Ponto favorito':`Mais perto ${origem?'da partida':'de você'} · ${dist} m em linha reta`)];
     if(!d.gps)nos.push(el('small','GPS dos ônibus indisponível agora.'));
     // quem tem previsão vem primeiro; o servidor já ordena pela chegada
     for(const l of d.linhas){
@@ -1831,6 +1837,28 @@ function ativarLocal(){
 }
 setInterval(()=>{if(!document.hidden&&!linha)painel()},20000);
 painel();ativarLocal();
+let vezIni=0;
+function mostrarPartida(){
+  vezIni++;$('ini-res').replaceChildren();$('s').textContent='';
+  if(origem)mapa.setView(origem,16);
+  painel();
+}
+$('ini').onsubmit=async ev=>{
+  ev.preventDefault();const q=$('qi').value.trim(),v=++vezIni,res=$('ini-res');$('qi').blur();
+  if(!q){definirPartida(null);mostrarPartida();return}
+  res.textContent='Procurando o endereço…';
+  try{
+    const c=eu?L.latLng(eu):mapa.getCenter(),d=await pedir('/local?q='+encodeURIComponent(q)+'&lat='+c.lat+'&lon='+c.lng);if(v!==vezIni)return;
+    res.textContent='';
+    if(!d.length){res.textContent='Endereço não encontrado. Tente outro nome ou marque no mapa.';return}
+    res.append(el('small','De onde você sai? (endereços © OpenStreetMap)'));
+    d.slice(0,5).forEach(x=>botao(res,x.nome,false,()=>{definirPartida([x.lat,x.lon],x.nome.split(',').slice(0,2).join(','));mostrarPartida()}));
+    altura(2);
+  }catch(err){if(v===vezIni)res.textContent='A busca de endereço falhou. Marque a partida no mapa.'}
+};
+$('qi').onfocus=()=>altura(2);
+$('ini-mapa').onclick=()=>marcar('inicio','Toque no mapa de onde você vai sair.');
+$('ini-eu').onclick=()=>{definirPartida(null);mostrarPartida();ativarLocal()};
 // atualiza o que já está na tela, sem apagar e recriar (evita piscar)
 function trocar(pai,novos){
   novos.forEach((n,i)=>{
