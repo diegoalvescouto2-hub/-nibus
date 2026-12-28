@@ -163,12 +163,12 @@ def tempo_onibus(linha, pontos, vel, padrao=V_ONIBUS):
 
 
 def ordenar_por_tempo(opcoes):
-    """Estima a duração de porta a porta e põe a mais rápida primeiro."""
+    """Põe primeiro o ônibus que dá para pegar mais cedo; no empate, o trajeto mais curto."""
     vel = velocidades()
     for o in opcoes:
         a_pe = o["ate"] / V_PE / 60
         # só serve o ônibus que passa depois de você chegar ao ponto
-        o["min"] = [m for m in o["min"] if m >= math.floor(a_pe)]
+        o["min"] = [m for m in o["min"] if m >= math.ceil(a_pe)]
         embarque = max(a_pe, o["min"][0]) if o["min"] else a_pe + ESPERA_SEM_GPS
         seg, medido, total = tempo_onibus(o["linha"], o["trecho"], vel)
         resto = o["depois"] / V_PE / 60
@@ -180,7 +180,8 @@ def ordenar_por_tempo(opcoes):
         o["total"] = round(embarque + seg / 60 + resto)
         o["medido"] = round(100 * medido / total) if total else 0
         o["sem_previsao"] = not o["min"]
-    return sorted(opcoes, key=lambda o: o["total"])
+    # sem previsão fica no fim: não dá para saber quando passa
+    return sorted(opcoes, key=lambda o: (o["min"][0] if o["min"] else math.inf, o["total"]))
 
 
 def salvar_transito():
@@ -1547,9 +1548,12 @@ async function calcular(baldear){
   try{const u=`/ir?lat=${p[0]}&lon=${p[1]}&dlat=${destino[0]}&dlon=${destino[1]}`+filtro();
     let d=await pedir(u+(baldear?'&bald=1':''));if(v!==vez)return;
     if(!d.length&&!baldear){baldear=true;d=await pedir(u+'&bald=1');if(v!==vez)return}
-    $('aviso').textContent=!d.length?'Nenhuma opção, nem com uma baldeação, com pontos a até 700 m da saída e do destino.':baldear?'Mais rápida primeiro (estimativa), com 1 baldeação e 10 min de espera na troca. Caminhadas em linha reta.':'Mais rápida primeiro (estimativa), sem baldeação. Caminhadas em linha reta.';
-    d.forEach(o=>{const b=o.troca;
-      item(`~${o.total} min · `+`→ ${b?b.destino:o.destino}`,
+    $('aviso').textContent=!d.length?'Nenhuma opção, nem com uma baldeação, com pontos a até 700 m da saída e do destino.':(d[0].sem_previsao?'Nenhuma opção tem previsão de chegada agora; a mais rápida (estimativa) vem primeiro.':'O ônibus que você consegue pegar mais cedo vem primeiro.')+(baldear?' Com 1 baldeação e 10 min de espera na troca.':' Sem baldeação.')+' Caminhadas em linha reta.';
+    const rapida=d.length?d.reduce((a,o)=>o.total<a.total?o:a):null;
+    d.forEach((o,i)=>{const b=o.troca,escolhido=!i&&!o.sem_previsao;
+      const chega=o.sem_previsao?'sem previsão':o.min[0]<1?'chegando agora':`chega em ${o.min[0]} min (${relogio(o.min[0])})`;
+      item((escolhido?`✅ Pegue a ${o.linha}: ${chega}`:`${o.linha}: ${chega}`)+` → ${b?b.destino:o.destino}`,
+        `Total estimado: ~${o.total} min. `+(escolhido&&o.total-rapida.total>=5?`Atenção: a ${rapida.linha} passa depois, mas chega ao destino uns ${o.total-rapida.total} min antes. `:'')+
         `Suba em ${o.sobe.nome} (${dist(o.ate)} a pé). Desça em ${o.desce}`+
         (b?`. Ande ${dist(b.ape)} até ${b.sobe.nome} e pegue a ${b.linha}. Desça em ${b.desce}`:'')+
         ` (${dist(o.depois)} até o destino). ${dist(o.viagem+(b?b.viagem:0))} de ônibus. Próximo ${o.linha}: ${tempo(o.min)}. Trânsito medido em ${o.medido}% do trajeto.`+
@@ -1557,6 +1561,7 @@ async function calcular(baldear){
         ()=>{
           if(marcaD){marcaD.remove();marcaD=null}
           buscar(o.linha,{sentido:o.sentido,lat:o.sobe.lat,lon:o.sobe.lon,plano:{...o,de:p,para:destino}})},b?[o.linha,b.linha]:[o.linha])});
+    if(d.length)item('🔄 Atualizar chegadas','',()=>calcular(baldear));
     item('Escolher minhas linhas','Ex.: 10, 319, 448',()=>meuCaminho(p));
     if(!baldear)item('🔁 Ver opções com baldeação','',()=>calcular(true));
     else item('Ver linhas diretas','',()=>calcular());
