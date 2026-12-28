@@ -1098,6 +1098,7 @@ dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;
 #inicio .onde button{padding:8px 14px;border-radius:14px;background:#ffc400;color:#14213d}
 #ini-res{display:grid;gap:6px;margin-top:6px}#ini-res:empty{display:none}#ini-res button{text-align:left;padding:10px 12px;border-radius:12px;background:var(--suave)}
 .ini-acoes{display:flex;gap:8px;margin:8px 0}.ini-acoes button{flex:1;min-height:40px;border-radius:12px;background:var(--suave)}
+#previa{height:220px;border-radius:16px;overflow:hidden;isolation:isolate;margin:0 0 8px}#previa .leaflet-bottom{bottom:0}
 #painel .nome{display:block;font-size:22px;font-weight:800;padding:4px 0}
 #painel .partida{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;text-align:left;border-bottom:1px solid var(--borda)}
 #painel .partida b{background:#ffc400;color:#14213d;border-radius:8px;padding:3px 9px}#painel .partida span{flex:1}
@@ -1113,6 +1114,7 @@ dialog nav{justify-content:flex-end;margin-top:12px}dialog nav button{flex:none;
 <section id="tela" hidden><h1 id="titulo"></h1>
 <div id="ir" hidden><form id="de" class="onde"><input id="qp" placeholder="Partida: minha localização" aria-label="Local de partida" enterkeyhint="search"><button type="submit">Buscar</button></form>
 <form id="onde" class="onde"><input id="q" placeholder="Chegada: lugar ou endereço" aria-label="Local de chegada" enterkeyhint="search"><button type="submit">Buscar</button></form>
+<div id="previa" role="img" aria-label="Prévia da partida e da chegada no mapa" hidden></div>
 <button type="button" id="partida-mapa">Marcar partida no mapa</button><button type="button" id="partida-eu" hidden>Sair da minha localização</button>
 <button type="button" id="no-mapa">Marcar chegada no mapa</button><div id="dsalvos" class="destinos"></div><button type="button" id="favd" hidden></button></div>
 <button type="button" id="sem"></button>
@@ -1440,6 +1442,7 @@ function aba(n){
   vez++;vendo='';marcando='';
   $('tela-fav').hidden=n!=='fav';$('tela').hidden=n!=='perto'&&n!=='ir'&&n!=='ponto';$('ir').hidden=n!=='ir';
   for(const k of ['mapa','perto','ir','fav'])$('a-'+k).className=n===k?'on':'';
+  if(n==='ir')previa();
 }
 // vez: descarta respostas que chegam depois que a pessoa já mudou de tela
 let vez=0,vendo='',marcando='',origem=null,destino=null,marcaO=null,marcaD=null;
@@ -1458,13 +1461,13 @@ function localizar(){return new Promise((ok,erro)=>{
 function marcar(qual,titulo){aba('mapa');marcando=qual;$('s').textContent=titulo;painel()}
 function definirChegada(p,nome){
   destino=p;nomeDestino=nome;$('q').value=nome||'Ponto marcado no mapa';
-  marcaD=marcaD||L.marker(p).addTo(mapa);marcaD.setLatLng(p);
+  marcaD=marcaD||L.marker(p).addTo(mapa);marcaD.setLatLng(p);previa();
 }
 // p=null volta a sair da localização do aparelho
 function definirPartida(p,nome){
   origem=p;$('qp').value=$('qi').value=p?nome||'Ponto marcado no mapa':'';$('partida-eu').hidden=$('ini-eu').hidden=!p;painelN=null;
-  if(!p){if(marcaO){marcaO.remove();marcaO=null}return}
-  marcaO=marcaO||L.marker(p,{interactive:false}).addTo(mapa);marcaO.setIcon(simbolo('Saída'));marcaO.setLatLng(p);
+  if(!p){if(marcaO){marcaO.remove();marcaO=null}previa();return}
+  marcaO=marcaO||L.marker(p,{interactive:false}).addTo(mapa);marcaO.setIcon(simbolo('Saída'));marcaO.setLatLng(p);previa();
 }
 mapa.on('click',e=>{
   if(!marcando)return;const p=[e.latlng.lat,e.latlng.lng],qual=marcando;
@@ -1540,6 +1543,7 @@ async function calcular(baldear){
   if(!p)try{p=await localizar()}catch(e){
     if(v!==vez)return;
     $('aviso').textContent='Sem acesso à sua localização. Digite o local de partida ou marque no mapa.';item('Marcar de onde saio no mapa','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));return}
+  if(v!==vez)return;previa();
   try{const u=`/ir?lat=${p[0]}&lon=${p[1]}&dlat=${destino[0]}&dlon=${destino[1]}`+filtro();
     let d=await pedir(u+(baldear?'&bald=1':''));if(v!==vez)return;
     if(!d.length&&!baldear){baldear=true;d=await pedir(u+'&bald=1');if(v!==vez)return}
@@ -1558,6 +1562,26 @@ async function calcular(baldear){
     else item('Ver linhas diretas','',()=>calcular());
     item('Mudar de onde saio','',()=>marcar('origem','Toque no mapa de onde você vai sair.'));
   }catch(e){if(v===vez)$('aviso').textContent='Não consegui calcular. Tente de novo.'}
+}
+// mapinha do "Como chegar": mostra o que já foi escolhido
+var miniMapa=null,miniPontos=null;
+function previa(){
+  const caixa=$('previa'),de=origem||eu;
+  if($('ir').hidden||$('tela').hidden)return;
+  caixa.hidden=!de&&!destino;if(caixa.hidden)return;
+  if(!miniMapa){
+    miniMapa=L.map(caixa,{dragging:false,scrollWheelZoom:false,touchZoom:false,doubleClickZoom:false});
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(miniMapa);
+    miniPontos=L.layerGroup().addTo(miniMapa);
+  }
+  miniMapa.invalidateSize();miniPontos.clearLayers();
+  const marcas=[];
+  if(de)marcas.push([de,origem?'Saída':'Você','#2e9e5b']);
+  if(destino)marcas.push([destino,'Chegada','#d7263d']);
+  for(const [pos,nome,cor] of marcas)L.circleMarker(pos,{radius:8,color:'#fff',weight:3,fillColor:cor,fillOpacity:1}).bindTooltip(nome,{permanent:true,direction:'top'}).addTo(miniPontos);
+  // tracejado: liga os dois pontos, não é o caminho do ônibus
+  if(marcas.length>1){L.polyline([de,destino],{color:'#14213d',weight:3,dashArray:'6 8'}).addTo(miniPontos);miniMapa.fitBounds([de,destino],{padding:[40,40],maxZoom:16,animate:false})}
+  else miniMapa.setView(marcas[0][0],15,{animate:false});
 }
 async function procurarEndereco(campo,escolher){
   const q=$(campo).value.trim();if(!q)return;$(campo).blur();
